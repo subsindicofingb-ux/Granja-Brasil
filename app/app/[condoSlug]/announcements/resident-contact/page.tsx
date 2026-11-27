@@ -26,7 +26,7 @@ export default async function ResidentContactPage({ params }: ResidentContactPag
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         title="Fale com o condomínio"
-        description="Envie uma mensagem para o síndico do seu condomínio ou para a Granja Brasil (administrador / super admin)."
+        description="Envie uma mensagem para o síndico do seu condomínio ou para a Granja Brasil Administração."
       />
 
       <Card>

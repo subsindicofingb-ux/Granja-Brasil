@@ -195,78 +195,76 @@ export function DoormanDashboard({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border bg-gradient-to-br from-slate-50 via-white to-cyan-50 p-6 shadow-sm">
-        <p className="text-sm font-medium text-slate-600">Portaria</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+      <section className="rounded-2xl border bg-gradient-to-br from-slate-50 via-white to-cyan-50 p-4 shadow-sm sm:p-6">
+        <p className="text-base font-medium text-slate-600">Portaria</p>
+        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           {blockLabel ?? condominiumName}
         </h2>
-        <p className="mt-2 max-w-2xl text-sm text-slate-600">
+        <p className="mt-2 text-base leading-relaxed text-slate-700">
           {isGranjaSource
-            ? "Registre correspondências nos condomínios filhos e acompanhe hidrômetros da Granja."
+            ? "Correspondências nos condomínios e hidrômetros da Granja."
             : blockLabel
-              ? `Portaria compartilhada do bloco ${blockLabel}. As leituras dos hidrômetros das torres ficam na mesma tela. Correspondências e cadastros indicam o condomínio.`
-              : "Operações diárias: reservas, avisos, correspondências e leitura de hidrômetros."}
+              ? "Leituras de água das torres nesta mesma tela."
+              : "Reservas, avisos, correspondências e leitura de hidrômetros."}
         </p>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium text-muted-foreground">Próximas reservas</p>
-            <p className="mt-1 text-2xl font-bold">{upcomingReservations.length}</p>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-4 shadow-sm">
+            <p className="text-sm font-medium text-slate-600">Próximas reservas</p>
+            <p className="mt-1 text-3xl font-bold">{upcomingReservations.length}</p>
           </div>
-          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium text-muted-foreground">Avisos não lidos</p>
-            <p className="mt-1 text-2xl font-bold">{unreadAnnouncementCount}</p>
+          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-4 shadow-sm">
+            <p className="text-sm font-medium text-slate-600">Avisos não lidos</p>
+            <p className="mt-1 text-3xl font-bold">{unreadAnnouncementCount}</p>
           </div>
-          <div
-            className={`rounded-xl border px-4 py-3 shadow-sm ${
-              activeAlert ? "border-red-300 bg-red-50 text-red-950" : "border-white/80 bg-white/70"
-            }`}
-          >
-            <p className="text-xs font-medium text-muted-foreground">Consumo de água hoje</p>
-            {multipleTowers ? (
-              <div className="mt-2 space-y-1.5">
-                {meterPanels.map((panel) => (
-                  <div
-                    key={panel.condominiumId}
-                    className="flex items-baseline justify-between gap-3"
+        </div>
+
+        <div
+          className={`mt-3 rounded-xl border px-4 py-4 shadow-sm ${
+            activeAlert ? "border-red-300 bg-red-50 text-red-950" : "border-white/80 bg-white/70"
+          }`}
+        >
+          <p className="text-base font-semibold">Consumo de água hoje</p>
+          {multipleTowers ? (
+            <div className="mt-3 space-y-3">
+              {meterPanels.map((panel) => (
+                <div key={panel.condominiumId} className="min-w-0">
+                  <p className="text-base font-medium">{panel.condominiumName}</p>
+                  <p
+                    className={`mt-0.5 break-words text-2xl font-bold leading-tight ${
+                      panel.summary.activeAlert ? "text-red-800" : ""
+                    }`}
                   >
-                    <span className="truncate text-xs font-medium">{panel.condominiumName}</span>
-                    <span
-                      className={`text-sm font-bold ${
-                        panel.summary.activeAlert ? "text-red-800" : ""
-                      }`}
-                    >
-                      {panel.summary.latestReading?.daily_consumption != null
-                        ? `${formatWaterMeterReadingValue(panel.summary.latestReading.daily_consumption)} m³`
-                        : "—"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-1 text-2xl font-bold">
-                {latestReading?.daily_consumption != null
-                  ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
-                  : "—"}
-              </p>
-            )}
-          </div>
+                    {panel.summary.latestReading?.daily_consumption != null
+                      ? `${formatWaterMeterReadingValue(panel.summary.latestReading.daily_consumption)} m³`
+                      : "—"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-2 break-words text-3xl font-bold leading-tight">
+              {latestReading?.daily_consumption != null
+                ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
+                : "—"}
+            </p>
+          )}
         </div>
       </section>
 
       {activeAlerts.map(({ condominiumName: towerName, alert }) => (
         <div
           key={`${towerName}-${alert.id}`}
-          className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950"
+          className="rounded-xl border border-red-300 bg-red-50 px-4 py-4 text-base leading-relaxed text-red-950"
         >
-          <p className="font-medium">
-            Alerta de consumo de água
-            {multipleTowers ? ` · ${towerName}` : ""}
+          <p className="text-lg font-semibold">
+            Alerta de água{multipleTowers ? ` · ${towerName}` : ""}
           </p>
-          <p className="mt-1">
-            Consumo de {formatWaterMeterReadingValue(alert.daily_consumption)} m³ está{" "}
-            {alert.excess_percent.toFixed(1)}% acima da média recente (
-            {formatWaterMeterReadingValue(alert.average_consumption)} m³/dia).
+          <p className="mt-2 break-words">
+            Hoje: {formatWaterMeterReadingValue(alert.daily_consumption)} m³
+          </p>
+          <p className="mt-1 break-words">
+            Média recente: {formatWaterMeterReadingValue(alert.average_consumption)} m³ por dia
           </p>
         </div>
       ))}
@@ -281,14 +279,14 @@ export function DoormanDashboard({
               <Link
                 key={action.href}
                 href={action.href}
-                className={`group flex items-start gap-3 rounded-xl border p-4 transition-colors ${action.accent}`}
+                className={`group flex min-h-16 items-start gap-3 rounded-xl border p-4 transition-colors ${action.accent}`}
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/80 shadow-sm">
-                  <Icon className="h-5 w-5" />
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/80 shadow-sm">
+                  <Icon className="h-6 w-6" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{action.title}</span>
-                  <span className="mt-1 block text-sm opacity-80">{action.description}</span>
+                  <span className="block text-base font-semibold">{action.title}</span>
+                  <span className="mt-1 block text-base leading-snug opacity-80">{action.description}</span>
                   <ArrowRight className="mt-2 h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100" />
                 </span>
               </Link>
@@ -317,26 +315,29 @@ export function DoormanDashboard({
                       }`}
                     >
                       <p className="font-medium">{panel.condominiumName}</p>
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        <div>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="min-w-0">
                           <p className="text-muted-foreground">Última leitura</p>
-                          <p className="font-medium">
+                          <p className="break-words font-medium">
                             {reading
-                              ? `${formatWaterMeterReadingValue(reading.reading_value)} m³ · ${reading.reading_date}`
+                              ? `${formatWaterMeterReadingValue(reading.reading_value)} m³`
                               : "Nenhuma registrada"}
                           </p>
+                          {reading && (
+                            <p className="text-sm text-muted-foreground">{reading.reading_date}</p>
+                          )}
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-muted-foreground">Consumo do dia</p>
-                          <p className="font-medium">
+                          <p className="break-words font-medium">
                             {reading?.daily_consumption != null
                               ? `${formatWaterMeterReadingValue(reading.daily_consumption)} m³`
                               : "—"}
                           </p>
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-muted-foreground">Média recente</p>
-                          <p className="font-medium">
+                          <p className="break-words font-medium">
                             {panel.summary.averageConsumption != null
                               ? `${formatWaterMeterReadingValue(panel.summary.averageConsumption)} m³/dia`
                               : "—"}

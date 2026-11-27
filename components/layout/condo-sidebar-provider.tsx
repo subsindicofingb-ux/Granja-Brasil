@@ -39,7 +39,7 @@ export function CondoSidebarProvider({
         <div
           className={cn(
             "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-            "pb-[calc(4.25rem+env(safe-area-inset-bottom))] lg:pb-0",
+            "pb-[calc(5.75rem+env(safe-area-inset-bottom))] lg:pb-0",
           )}
         >
           {children}
