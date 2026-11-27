@@ -13,7 +13,10 @@ import {
 import type { AnnouncementWithDetails } from "@/lib/announcements/types";
 import type { getRolePermissions } from "@/lib/auth/roles";
 import type { ReservationWithDetails } from "@/lib/reservations/types";
-import type { WaterMeterDashboardSummary } from "@/lib/water-meters/types";
+import {
+  EMPTY_WATER_METER_SUMMARY,
+  type WaterMeterCondominiumPanel,
+} from "@/lib/water-meters/types";
 import { formatWaterMeterReadingValue } from "@/lib/water-meters/format";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,7 +33,7 @@ export type DoormanDashboardProps = {
   recentAnnouncements: AnnouncementWithDetails[];
   unreadAnnouncementIds: string[];
   pendingCorrespondenceCount: number;
-  waterMeterSummary: WaterMeterDashboardSummary;
+  waterMeterPanels: WaterMeterCondominiumPanel[];
   isGranjaSource?: boolean;
 };
 
@@ -51,12 +54,31 @@ export function DoormanDashboard({
   recentAnnouncements,
   unreadAnnouncementIds,
   pendingCorrespondenceCount,
-  waterMeterSummary,
+  waterMeterPanels,
   isGranjaSource = false,
 }: DoormanDashboardProps) {
   const base = `/app/${condoSlug}`;
   const unreadAnnouncementCount = unreadAnnouncementIds.length;
-  const { latestReading, previousReading, averageConsumption, activeAlert } = waterMeterSummary;
+  const meterPanels =
+    waterMeterPanels.length > 0
+      ? waterMeterPanels
+      : [
+          {
+            condominiumId: condoSlug,
+            condominiumName,
+            condominiumSlug: condoSlug,
+            summary: EMPTY_WATER_METER_SUMMARY,
+          },
+        ];
+  const multipleTowers = meterPanels.length > 1;
+  const primarySummary = meterPanels[0]?.summary ?? EMPTY_WATER_METER_SUMMARY;
+  const { latestReading, previousReading, averageConsumption } = primarySummary;
+  const activeAlerts = meterPanels.flatMap((panel) =>
+    panel.summary.activeAlert
+      ? [{ condominiumName: panel.condominiumName, alert: panel.summary.activeAlert }]
+      : [],
+  );
+  const activeAlert = activeAlerts[0]?.alert ?? null;
 
   const quickActions: QuickAction[] = [];
 
@@ -157,8 +179,12 @@ export function DoormanDashboard({
     quickActions.push({
       title: "Hidrômetros",
       description: activeAlert
-        ? "Consumo acima da média — verificar"
-        : "Registrar leitura diária",
+        ? multipleTowers
+          ? "Consumo acima da média em uma das torres"
+          : "Consumo acima da média — verificar"
+        : multipleTowers
+          ? "Registrar leituras das torres"
+          : "Registrar leitura diária",
       href: `${base}/water-meters`,
       icon: Droplets,
       accent: activeAlert
@@ -171,15 +197,14 @@ export function DoormanDashboard({
     <div className="space-y-6">
       <section className="rounded-2xl border bg-gradient-to-br from-slate-50 via-white to-cyan-50 p-6 shadow-sm">
         <p className="text-sm font-medium text-slate-600">Portaria</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{condominiumName}</h2>
-        {blockLabel && (
-          <p className="mt-1 text-sm font-medium text-cyan-800">Bloco: {blockLabel}</p>
-        )}
+        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          {blockLabel ?? condominiumName}
+        </h2>
         <p className="mt-2 max-w-2xl text-sm text-slate-600">
           {isGranjaSource
             ? "Registre correspondências nos condomínios filhos e acompanhe hidrômetros da Granja."
             : blockLabel
-              ? `Portaria compartilhada do bloco ${blockLabel}. Selecione o condomínio ao registrar correspondências, hidrômetros e cadastros.`
+              ? `Portaria compartilhada do bloco ${blockLabel}. As leituras dos hidrômetros das torres ficam na mesma tela. Correspondências e cadastros indicam o condomínio.`
               : "Operações diárias: reservas, avisos, correspondências e leitura de hidrômetros."}
         </p>
 
@@ -198,25 +223,53 @@ export function DoormanDashboard({
             }`}
           >
             <p className="text-xs font-medium text-muted-foreground">Consumo de água hoje</p>
-            <p className="mt-1 text-2xl font-bold">
-              {latestReading?.daily_consumption != null
-                ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
-                : "—"}
-            </p>
+            {multipleTowers ? (
+              <div className="mt-2 space-y-1.5">
+                {meterPanels.map((panel) => (
+                  <div
+                    key={panel.condominiumId}
+                    className="flex items-baseline justify-between gap-3"
+                  >
+                    <span className="truncate text-xs font-medium">{panel.condominiumName}</span>
+                    <span
+                      className={`text-sm font-bold ${
+                        panel.summary.activeAlert ? "text-red-800" : ""
+                      }`}
+                    >
+                      {panel.summary.latestReading?.daily_consumption != null
+                        ? `${formatWaterMeterReadingValue(panel.summary.latestReading.daily_consumption)} m³`
+                        : "—"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-1 text-2xl font-bold">
+                {latestReading?.daily_consumption != null
+                  ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
+                  : "—"}
+              </p>
+            )}
           </div>
         </div>
       </section>
 
-      {activeAlert && (
-        <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950">
-          <p className="font-medium">Alerta de consumo de água</p>
+      {activeAlerts.map(({ condominiumName: towerName, alert }) => (
+        <div
+          key={`${towerName}-${alert.id}`}
+          className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950"
+        >
+          <p className="font-medium">
+            Alerta de consumo de água
+            {multipleTowers ? ` · ${towerName}` : ""}
+          </p>
           <p className="mt-1">
-            Consumo de {formatWaterMeterReadingValue(activeAlert.daily_consumption)} m³ está{" "}
-            {activeAlert.excess_percent.toFixed(1)}% acima da média recente (
-            {formatWaterMeterReadingValue(activeAlert.average_consumption)} m³/dia).
+            Consumo de {formatWaterMeterReadingValue(alert.daily_consumption)} m³ está{" "}
+            {alert.excess_percent.toFixed(1)}% acima da média recente (
+            {formatWaterMeterReadingValue(alert.average_consumption)} m³/dia).
           </p>
         </div>
-      )}
+      ))}
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold text-slate-900">Operações rápidas</h3>
@@ -250,37 +303,91 @@ export function DoormanDashboard({
             <CardTitle className="text-base">Medição de hidrômetros</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <p className="text-muted-foreground">Última leitura</p>
-                <p className="font-medium">
-                  {latestReading
-                    ? `${formatWaterMeterReadingValue(latestReading.reading_value)} m³ · ${latestReading.reading_date}`
-                    : "Nenhuma registrada"}
-                </p>
+            {multipleTowers ? (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {meterPanels.map((panel) => {
+                  const reading = panel.summary.latestReading;
+                  const previous = panel.summary.previousReading;
+
+                  return (
+                    <div
+                      key={panel.condominiumId}
+                      className={`space-y-2 rounded-lg border p-3 ${
+                        panel.summary.activeAlert ? "border-red-300 bg-red-50/50" : ""
+                      }`}
+                    >
+                      <p className="font-medium">{panel.condominiumName}</p>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <div>
+                          <p className="text-muted-foreground">Última leitura</p>
+                          <p className="font-medium">
+                            {reading
+                              ? `${formatWaterMeterReadingValue(reading.reading_value)} m³ · ${reading.reading_date}`
+                              : "Nenhuma registrada"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">Consumo do dia</p>
+                          <p className="font-medium">
+                            {reading?.daily_consumption != null
+                              ? `${formatWaterMeterReadingValue(reading.daily_consumption)} m³`
+                              : "—"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-muted-foreground">Média recente</p>
+                          <p className="font-medium">
+                            {panel.summary.averageConsumption != null
+                              ? `${formatWaterMeterReadingValue(panel.summary.averageConsumption)} m³/dia`
+                              : "—"}
+                          </p>
+                        </div>
+                      </div>
+                      {previous && reading?.daily_consumption != null && (
+                        <p className="text-xs text-muted-foreground">
+                          Diferença em relação à leitura anterior ({previous.reading_date}):{" "}
+                          {formatWaterMeterReadingValue(reading.daily_consumption)} m³
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              <div>
-                <p className="text-muted-foreground">Consumo do dia</p>
-                <p className="font-medium">
-                  {latestReading?.daily_consumption != null
-                    ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
-                    : "—"}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Média recente</p>
-                <p className="font-medium">
-                  {averageConsumption != null
-                    ? `${formatWaterMeterReadingValue(averageConsumption)} m³/dia`
-                    : "—"}
-                </p>
-              </div>
-            </div>
-            {previousReading && latestReading?.daily_consumption != null && (
-              <p className="text-xs text-muted-foreground">
-                Diferença em relação à leitura anterior ({previousReading.reading_date}):{" "}
-                {formatWaterMeterReadingValue(latestReading.daily_consumption)} m³
-              </p>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <p className="text-muted-foreground">Última leitura</p>
+                    <p className="font-medium">
+                      {latestReading
+                        ? `${formatWaterMeterReadingValue(latestReading.reading_value)} m³ · ${latestReading.reading_date}`
+                        : "Nenhuma registrada"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Consumo do dia</p>
+                    <p className="font-medium">
+                      {latestReading?.daily_consumption != null
+                        ? `${formatWaterMeterReadingValue(latestReading.daily_consumption)} m³`
+                        : "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Média recente</p>
+                    <p className="font-medium">
+                      {averageConsumption != null
+                        ? `${formatWaterMeterReadingValue(averageConsumption)} m³/dia`
+                        : "—"}
+                    </p>
+                  </div>
+                </div>
+                {previousReading && latestReading?.daily_consumption != null && (
+                  <p className="text-xs text-muted-foreground">
+                    Diferença em relação à leitura anterior ({previousReading.reading_date}):{" "}
+                    {formatWaterMeterReadingValue(latestReading.daily_consumption)} m³
+                  </p>
+                )}
+              </>
             )}
             <Link href={`${base}/water-meters`} className="inline-flex text-sm font-medium text-primary hover:underline">
               Registrar ou consultar leituras

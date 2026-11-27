@@ -7,7 +7,7 @@ import {
 } from "@/lib/auth/member-roles";
 import { canCreateInCategory, canManageInCategory, canViewInCategory } from "@/lib/auth/permission-matrix";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
-import { isGeneralCondominium } from "@/lib/condominiums/display";
+import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { buildAnnouncementViewContext } from "@/lib/announcements/context-visibility";
 import { getDashboardData, getGeneralCondominiumOverviewMetrics } from "@/lib/services/dashboard";
 import { getGranjaChildCondominiumIds } from "@/lib/condominiums/granja-scope";
@@ -31,7 +31,11 @@ import type { CorrespondenceNotice } from "@/lib/correspondence/types";
 import { countPendingCorrespondenceNotices, listPendingCorrespondenceForProfile } from "@/lib/services/correspondence";
 import { countPendingVisitorAuthorizations } from "@/lib/services/visitor-authorizations";
 import { resolveDoormanOperationalPanel, getOperationalCondominiumIds } from "@/lib/condominiums/doorman-panel";
-import { getWaterMeterDashboardSummary } from "@/lib/services/water-meters";
+import { listWaterMeterCondominiumPanels } from "@/lib/services/water-meters";
+import {
+  EMPTY_WATER_METER_SUMMARY,
+  type WaterMeterCondominiumPanel,
+} from "@/lib/water-meters/types";
 import { DashboardSkeleton } from "@/components/dashboard/dashboard-skeleton";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
@@ -42,6 +46,28 @@ interface DashboardPageProps {
 
 function DashboardContentSkeleton() {
   return <DashboardSkeleton />;
+}
+
+async function loadWaterMeterPanels(
+  condominiums: Array<{ id: string; name: string; slug: string }>,
+): Promise<WaterMeterCondominiumPanel[]> {
+  const sources = condominiums.map((condominium) => ({
+    id: condominium.id,
+    name: formatCondominiumDisplayName(condominium.name, condominium.slug),
+    slug: condominium.slug,
+  }));
+  const result = await listWaterMeterCondominiumPanels(sources);
+
+  if (result.ok) {
+    return result.data;
+  }
+
+  return sources.map((condominium) => ({
+    condominiumId: condominium.id,
+    condominiumName: condominium.name,
+    condominiumSlug: condominium.slug,
+    summary: EMPTY_WATER_METER_SUMMARY,
+  }));
 }
 
 async function DashboardHeader({ condoSlug }: { condoSlug: string }) {
@@ -57,10 +83,16 @@ async function DashboardHeader({ condoSlug }: { condoSlug: string }) {
   }
 
   if (access.role === ROLES.DOORMAN && !isGeneralCondominium(condoSlug)) {
+    const panelResult = await resolveDoormanOperationalPanel(condoSlug);
+    const blockLabel =
+      panelResult.ok && panelResult.data.mode === "block"
+        ? panelResult.data.panel.block.label
+        : null;
+
     return (
       <PageHeader
         title="Portaria"
-        description={`Operações diárias · ${access.condominium.name}`}
+        description={`Operações diárias · ${blockLabel ?? access.condominium.name}`}
       />
     );
   }
@@ -218,9 +250,9 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
   }
 
   if (access.role === ROLES.DOORMAN && isGeneralCondoDashboard) {
-    const [pendingCorrespondenceResult, waterMeterSummaryResult] = await Promise.all([
+    const [pendingCorrespondenceResult, waterMeterPanels] = await Promise.all([
       countPendingCorrespondenceNotices(),
-      getWaterMeterDashboardSummary(access.condominium.id),
+      loadWaterMeterPanels([access.condominium]),
     ]);
 
     return (
@@ -234,17 +266,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
         pendingCorrespondenceCount={
           pendingCorrespondenceResult.ok ? (pendingCorrespondenceResult.data ?? 0) : 0
         }
-        waterMeterSummary={
-          waterMeterSummaryResult.ok
-            ? waterMeterSummaryResult.data
-            : {
-                latestReading: null,
-                previousReading: null,
-                averageConsumption: null,
-                activeAlert: null,
-                recentReadings: [],
-              }
-        }
+        waterMeterPanels={waterMeterPanels}
         isGranjaSource
       />
     );
@@ -260,12 +282,18 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       panelResult.ok && panelResult.data.mode !== "single"
         ? getOperationalCondominiumIds(panelResult.data, access.condominium.id)
         : [access.condominium.id];
+    const meterCondominiums =
+      panelResult.ok &&
+      panelResult.data.mode === "block" &&
+      panelResult.data.panel.condominiums.length > 0
+        ? panelResult.data.panel.condominiums
+        : [access.condominium];
 
-    const [pendingCorrespondenceResult, waterMeterSummaryResult] = await Promise.all([
+    const [pendingCorrespondenceResult, waterMeterPanels] = await Promise.all([
       operationalCondoIds.length > 1
         ? countPendingCorrespondenceNotices(undefined, operationalCondoIds)
         : countPendingCorrespondenceNotices(access.condominium.id),
-      getWaterMeterDashboardSummary(access.condominium.id),
+      loadWaterMeterPanels(meterCondominiums),
     ]);
 
     return (
@@ -280,17 +308,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
         pendingCorrespondenceCount={
           pendingCorrespondenceResult.ok ? (pendingCorrespondenceResult.data ?? 0) : 0
         }
-        waterMeterSummary={
-          waterMeterSummaryResult.ok
-            ? waterMeterSummaryResult.data
-            : {
-                latestReading: null,
-                previousReading: null,
-                averageConsumption: null,
-                activeAlert: null,
-                recentReadings: [],
-              }
-        }
+        waterMeterPanels={waterMeterPanels}
       />
     );
   }

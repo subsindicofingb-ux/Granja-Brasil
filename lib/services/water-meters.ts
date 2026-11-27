@@ -5,10 +5,12 @@ import {
   computeExcessPercent,
   shouldAlertAbnormalConsumption,
 } from "@/lib/water-meters/analysis";
-import type {
-  WaterMeterAlert,
-  WaterMeterDashboardSummary,
-  WaterMeterReading,
+import {
+  EMPTY_WATER_METER_SUMMARY,
+  type WaterMeterAlert,
+  type WaterMeterCondominiumPanel,
+  type WaterMeterDashboardSummary,
+  type WaterMeterReading,
 } from "@/lib/water-meters/types";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -251,6 +253,31 @@ export async function getWaterMeterDashboardSummary(
     activeAlert: alertResult.data,
     recentReadings,
   });
+}
+
+export async function listWaterMeterCondominiumPanels(
+  condominiums: Array<{ id: string; name: string; slug: string }>,
+): Promise<ServiceResult<WaterMeterCondominiumPanel[]>> {
+  const results = await Promise.all(
+    condominiums.map(async (condominium) => ({
+      condominium,
+      summaryResult: await getWaterMeterDashboardSummary(condominium.id),
+    })),
+  );
+
+  const failed = results.find((item) => !item.summaryResult.ok);
+  if (failed && !failed.summaryResult.ok) {
+    return serviceError(failed.summaryResult.error);
+  }
+
+  return serviceOk(
+    results.map((item) => ({
+      condominiumId: item.condominium.id,
+      condominiumName: item.condominium.name,
+      condominiumSlug: item.condominium.slug,
+      summary: item.summaryResult.ok ? item.summaryResult.data : EMPTY_WATER_METER_SUMMARY,
+    })),
+  );
 }
 
 export async function createWaterMeterReading(input: {

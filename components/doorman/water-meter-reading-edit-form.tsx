@@ -13,12 +13,14 @@ interface WaterMeterReadingEditFormProps {
   condoSlug: string;
   readingId: string;
   readingValue: number;
+  targetCondominiumId?: string;
 }
 
 export function WaterMeterReadingEditForm({
   condoSlug,
   readingId,
   readingValue,
+  targetCondominiumId,
 }: WaterMeterReadingEditFormProps) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
@@ -43,6 +45,9 @@ export function WaterMeterReadingEditForm({
     <form action={formAction} className="mt-3 space-y-3 rounded-lg border bg-muted/20 p-3">
       <input type="hidden" name="condo_slug" value={condoSlug} />
       <input type="hidden" name="reading_id" value={readingId} />
+      {targetCondominiumId && (
+        <input type="hidden" name="target_condominium_id" value={targetCondominiumId} />
+      )}
 
       <div className="space-y-2">
         <Label htmlFor={`reading_value-${readingId}`}>Corrigir leitura acumulada (m³)</Label>

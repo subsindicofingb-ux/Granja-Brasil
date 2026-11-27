@@ -30,3 +30,18 @@ export type WaterMeterDashboardSummary = {
   activeAlert: WaterMeterAlert | null;
   recentReadings: WaterMeterReading[];
 };
+
+export type WaterMeterCondominiumPanel = {
+  condominiumId: string;
+  condominiumName: string;
+  condominiumSlug: string;
+  summary: WaterMeterDashboardSummary;
+};
+
+export const EMPTY_WATER_METER_SUMMARY: WaterMeterDashboardSummary = {
+  latestReading: null,
+  previousReading: null,
+  averageConsumption: null,
+  activeAlert: null,
+  recentReadings: [],
+};

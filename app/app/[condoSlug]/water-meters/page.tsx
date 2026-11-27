@@ -2,16 +2,12 @@ import Link from "next/link";
 import { requireCondoPermission } from "@/lib/auth/access";
 import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
-import { getWaterMeterDashboardSummary } from "@/lib/services/water-meters";
+import { listWaterMeterCondominiumPanels } from "@/lib/services/water-meters";
 import { formatWaterMeterReadingValue } from "@/lib/water-meters/format";
-import { WaterMeterReadingEditForm } from "@/components/doorman/water-meter-reading-edit-form";
-import { WaterMeterReadingForm } from "@/components/doorman/water-meter-reading-form";
+import { WaterMeterCondoSection } from "@/components/doorman/water-meter-condo-section";
 import { ErrorAlert, SuccessAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { formatDateTime } from "@/lib/utils";
 
 interface WaterMetersPageProps {
   params: Promise<{ condoSlug: string }>;
@@ -22,16 +18,12 @@ function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function formatConsumption(value: number | null | undefined): string {
-  return value == null ? "—" : `${formatWaterMeterReadingValue(value)} m³`;
-}
-
 export default async function WaterMetersPage({
   params,
   searchParams,
 }: WaterMetersPageProps) {
   const { condoSlug } = await params;
-  const { registrado, alerta, condominium: selectedCondominiumSlug } = await searchParams;
+  const { registrado, alerta, condominium: highlightedSlug } = await searchParams;
 
   const access = await requireCondoPermission(
     condoSlug,
@@ -57,141 +49,74 @@ export default async function WaterMetersPage({
   }
 
   const blockPanel = panelResult.data.mode === "block" ? panelResult.data.panel : null;
-  const selectedCondominium =
-    blockPanel
-      ? blockPanel.condominiums.find(
-          (condominium) => condominium.slug === selectedCondominiumSlug?.trim().toLowerCase(),
-        ) ?? blockPanel.condominiums[0]
-      : null;
-  const targetCondominiumId = selectedCondominium?.id ?? access.condominium.id;
+  const targets = blockPanel?.condominiums.length
+    ? blockPanel.condominiums
+    : [access.condominium];
 
-  const summaryResult = await getWaterMeterDashboardSummary(targetCondominiumId);
+  const panelsResult = await listWaterMeterCondominiumPanels(
+    targets.map((condominium) => ({
+      id: condominium.id,
+      name: formatCondominiumDisplayName(condominium.name, condominium.slug),
+      slug: condominium.slug,
+    })),
+  );
 
-  if (!summaryResult.ok) {
-    return <ErrorAlert message={summaryResult.error} title="Erro ao carregar hidrômetros" />;
+  if (!panelsResult.ok) {
+    return <ErrorAlert message={panelsResult.error} title="Erro ao carregar hidrômetros" />;
   }
 
-  const summary = summaryResult.data;
+  const panels = panelsResult.data;
+  const multipleTowers = panels.length > 1;
+  const highlightedPanel = panels.find(
+    (panel) => panel.condominiumSlug === highlightedSlug?.trim().toLowerCase(),
+  );
+  const alertPanel = highlightedPanel?.summary.activeAlert
+    ? highlightedPanel
+    : (panels.find((panel) => panel.summary.activeAlert) ?? null);
+
   const pageDescription = blockPanel
-    ? `Bloco ${blockPanel.block.label} · ${formatCondominiumDisplayName(
-        selectedCondominium!.name,
-        selectedCondominium!.slug,
-      )}`
+    ? `Leituras e coleta das torres do bloco ${blockPanel.block.label} na mesma tela.`
     : canManageWaterMeters
       ? "Leitura diária acumulada, consumo do dia e alertas de gasto anormal."
       : "Consulte as leituras registradas pela portaria, consumo diário e alertas.";
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className={`mx-auto space-y-6 ${multipleTowers ? "max-w-6xl" : "max-w-3xl"}`}>
       {registrado === "1" && (
-        <SuccessAlert message="Leitura registrada com sucesso." />
+        <SuccessAlert
+          message={
+            highlightedPanel
+              ? `Leitura de ${highlightedPanel.condominiumName} registrada com sucesso.`
+              : "Leitura registrada com sucesso."
+          }
+        />
       )}
-      {alerta === "1" && summary.activeAlert && (
+      {alerta === "1" && alertPanel?.summary.activeAlert && (
         <ErrorAlert
-          title="Consumo acima da média"
-          message={`Consumo de ${formatWaterMeterReadingValue(summary.activeAlert.daily_consumption)} m³ está ${summary.activeAlert.excess_percent.toFixed(1)}% acima da média (${formatWaterMeterReadingValue(summary.activeAlert.average_consumption)} m³/dia). Portaria e síndico foram alertados.`}
+          title={
+            multipleTowers
+              ? `Consumo acima da média · ${alertPanel.condominiumName}`
+              : "Consumo acima da média"
+          }
+          message={`Consumo de ${formatWaterMeterReadingValue(alertPanel.summary.activeAlert.daily_consumption)} m³ está ${alertPanel.summary.activeAlert.excess_percent.toFixed(1)}% acima da média (${formatWaterMeterReadingValue(alertPanel.summary.activeAlert.average_consumption)} m³/dia). Portaria e síndico foram alertados.`}
         />
       )}
 
-      <PageHeader
-        title="Hidrômetros"
-        description={pageDescription}
-      />
+      <PageHeader title="Hidrômetros" description={pageDescription} />
 
-      {blockPanel && (
-        <form method="get" className="flex flex-wrap items-end gap-3">
-          <div className="space-y-2">
-            <Label htmlFor="condominium">Condomínio</Label>
-            <select
-              id="condominium"
-              name="condominium"
-              defaultValue={selectedCondominium?.slug ?? ""}
-              className="flex h-9 min-w-[220px] rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-            >
-              {blockPanel.condominiums.map((condominium) => (
-                <option key={condominium.id} value={condominium.slug}>
-                  {formatCondominiumDisplayName(condominium.name, condominium.slug)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button type="submit" variant="outline">
-            Filtrar
-          </Button>
-        </form>
-      )}
-
-      <Card className={summary.activeAlert ? "border-red-300 bg-red-50/30" : undefined}>
-        <CardHeader>
-          <CardTitle className="text-base">Resumo</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3 text-sm">
-          <div>
-            <p className="text-muted-foreground">Última leitura</p>
-            <p className="font-medium">{formatConsumption(summary.latestReading?.reading_value)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Consumo do dia</p>
-            <p className="font-medium">
-              {formatConsumption(summary.latestReading?.daily_consumption)}
-            </p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Média recente</p>
-            <p className="font-medium">
-              {summary.averageConsumption != null
-                ? `${formatWaterMeterReadingValue(summary.averageConsumption)} m³/dia`
-                : "—"}
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      {canManageWaterMeters && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Registrar leitura</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <WaterMeterReadingForm
-              condoSlug={condoSlug}
-              defaultDate={todayIsoDate()}
-              isBlockSource={panelResult.data.mode === "block"}
-              condominiums={blockPanel?.condominiums}
-            />
-          </CardContent>
-        </Card>
-      )}
-
-      {summary.recentReadings.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Histórico recente</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {summary.recentReadings.map((reading) => (
-              <div key={reading.id} className="rounded-lg border p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium">{reading.reading_date}</p>
-                  <p>{formatWaterMeterReadingValue(reading.reading_value)} m³</p>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Consumo do dia: {formatConsumption(reading.daily_consumption)}
-                  {reading.author && ` · ${reading.author.full_name}`}
-                  {` · ${formatDateTime(reading.created_at)}`}
-                </p>
-                {canManageWaterMeters && (
-                  <WaterMeterReadingEditForm
-                    condoSlug={condoSlug}
-                    readingId={reading.id}
-                    readingValue={reading.reading_value}
-                  />
-                )}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <div className={multipleTowers ? "grid items-start gap-6 lg:grid-cols-2" : "space-y-6"}>
+        {panels.map((panel) => (
+          <WaterMeterCondoSection
+            key={panel.condominiumId}
+            condoSlug={condoSlug}
+            panel={panel}
+            canManage={canManageWaterMeters}
+            defaultDate={todayIsoDate()}
+            showCondominiumName={multipleTowers}
+            compactHistory={multipleTowers}
+          />
+        ))}
+      </div>
 
       <Button variant="outline" asChild>
         <Link href={`/app/${condoSlug}`}>Voltar ao painel</Link>

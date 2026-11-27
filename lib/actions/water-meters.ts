@@ -83,11 +83,21 @@ export async function createWaterMeterReadingAction(
 
   revalidateWaterMeterPaths(condoSlug);
 
+  const savedCondominium =
+    blockPanelResult.ok && blockPanelResult.data
+      ? blockPanelResult.data.condominiums.find(
+          (condominium) => condominium.id === targetCondominiumId,
+        )
+      : null;
+  const condominiumQuery = savedCondominium
+    ? `&condominium=${encodeURIComponent(savedCondominium.slug)}`
+    : "";
+
   if (result.data.alert) {
-    redirect(`/app/${condoSlug}/water-meters?alerta=1`);
+    redirect(`/app/${condoSlug}/water-meters?alerta=1${condominiumQuery}`);
   }
 
-  redirect(`/app/${condoSlug}/water-meters?registrado=1`);
+  redirect(`/app/${condoSlug}/water-meters?registrado=1${condominiumQuery}`);
 }
 
 export async function updateWaterMeterReadingAction(
@@ -111,8 +121,27 @@ export async function updateWaterMeterReadingAction(
     return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
   }
 
+  let condominiumId = access.condominium.id;
+  const requestedCondominiumId = parsed.data.target_condominium_id;
+
+  if (requestedCondominiumId && requestedCondominiumId !== access.condominium.id) {
+    const blockPanelResult = await loadDoormanBlockPanelData(condoSlug);
+    if (!blockPanelResult.ok) {
+      return { error: blockPanelResult.error };
+    }
+
+    const allowed = blockPanelResult.data?.condominiums.some(
+      (condominium) => condominium.id === requestedCondominiumId,
+    );
+    if (!allowed) {
+      return { error: "Condomínio inválido para este bloco." };
+    }
+
+    condominiumId = requestedCondominiumId;
+  }
+
   const result = await updateWaterMeterReading({
-    condominiumId: access.condominium.id,
+    condominiumId,
     readingId: parsed.data.reading_id,
     readingValue: parsed.data.reading_value,
   });

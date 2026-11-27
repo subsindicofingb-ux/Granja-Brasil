@@ -150,11 +150,13 @@ export function parseDoormanRegistrationRequestFormData(formData: FormData) {
 export const waterMeterReadingUpdateSchema = z.object({
   reading_id: z.string().uuid("Leitura inválida."),
   reading_value: waterMeterReadingValueSchema,
+  target_condominium_id: z.string().uuid("Condomínio inválido.").optional(),
 });
 
 export function parseWaterMeterReadingUpdateFormData(formData: FormData) {
   return waterMeterReadingUpdateSchema.safeParse({
     reading_id: formData.get("reading_id"),
     reading_value: formData.get("reading_value"),
+    target_condominium_id: formData.get("target_condominium_id") || undefined,
   });
 }
