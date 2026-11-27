@@ -1,13 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useActionState } from "react";
 import { createCorrespondenceNoticeAction } from "@/lib/actions/correspondence";
+import {
+  matchCorrespondenceBarcode,
+  matchCorrespondenceUnit,
+  type CorrespondenceBarcodeMatch,
+  type CorrespondenceBarcodeUnit,
+} from "@/lib/correspondence/barcode-match";
 import { formatCondominiumDisplayName } from "@/lib/condominiums/display";
 import { formatUnitOptionLabel, formatUnitWithTower } from "@/lib/residents/labels";
 import type { UnitWithTower } from "@/lib/services/units";
 import { CORRESPONDENCE_RECIPIENT_OTHER } from "@/lib/validations/doorman.schema";
+import { CorrespondenceBarcodeScanner } from "@/components/doorman/correspondence-barcode-scanner";
 import { FormAlert } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +25,7 @@ type UnitResidentOption = {
   unit_id: string;
   full_name: string;
   profile_id: string | null;
+  type: string;
 };
 
 interface CorrespondenceFormProps {
@@ -47,6 +55,15 @@ export function CorrespondenceForm({
   const [selectedUnitId, setSelectedUnitId] = useState("");
   const [recipientSelection, setRecipientSelection] = useState("");
   const [manualRecipientName, setManualRecipientName] = useState("");
+  const [description, setDescription] = useState("");
+  const [carrier, setCarrier] = useState("");
+  const [scanFeedback, setScanFeedback] = useState<Pick<
+    CorrespondenceBarcodeMatch,
+    "status" | "message"
+  > | null>(null);
+  const [ambiguousUnits, setAmbiguousUnits] = useState<CorrespondenceBarcodeUnit[]>([]);
+  const lastCodeRef = useRef("");
+  const submitRef = useRef<HTMLDivElement>(null);
 
   const filteredUnits = useMemo(() => {
     if (!isMultiCondoSource) {
@@ -67,11 +84,150 @@ export function CorrespondenceForm({
 
   const isOtherRecipient = recipientSelection === CORRESPONDENCE_RECIPIENT_OTHER;
 
+  const barcodeUnits = useMemo<CorrespondenceBarcodeUnit[]>(
+    () =>
+      units.map((unit) => ({
+        id: unit.id,
+        number: unit.number,
+        block: unit.block,
+        towerName: unit.tower.name,
+        condominiumId: unit.tower.condominium_id,
+        condominiumName: condominiumNamesById[unit.tower.condominium_id],
+      })),
+    [condominiumNamesById, units],
+  );
+
+  function feedbackMessage(match: CorrespondenceBarcodeMatch) {
+    if (match.status !== "matched") {
+      return match.message;
+    }
+
+    const unit = units.find((item) => item.id === match.unit.id);
+    const unitLabel = unit
+      ? isMultiCondoSource
+        ? formatUnitOptionLabel(unit, condominiumNamesById)
+        : formatUnitWithTower(unit)
+      : match.unit.number;
+    const recipient = match.recipient;
+    const recipientName =
+      recipient?.kind === "resident"
+        ? unitResidents.find((resident) => resident.id === recipient.id)?.full_name
+        : recipient?.kind === "manual"
+          ? recipient.name
+          : null;
+
+    return recipientName
+      ? `Destinatário: ${recipientName} · ${unitLabel}. Confira e toque em avisar a chegada.`
+      : `Unidade ${unitLabel} encontrada. Escolha o destinatário e toque em avisar a chegada.`;
+  }
+
+  function applyBarcodeMatch(match: CorrespondenceBarcodeMatch) {
+    if (match.description) {
+      setDescription((current) => {
+        if (
+          match.status !== "unmatched" &&
+          match.description === "Encomenda" &&
+          current.trim() &&
+          current !== "Encomenda"
+        ) {
+          return current;
+        }
+
+        return match.description;
+      });
+    }
+    if (match.carrier) {
+      setCarrier(match.carrier);
+    }
+    setScanFeedback({ status: match.status, message: feedbackMessage(match) });
+
+    if (match.status === "unmatched") {
+      setAmbiguousUnits([]);
+      return;
+    }
+
+    if (match.status === "ambiguous") {
+      setAmbiguousUnits(match.units);
+      setSelectedUnitId("");
+      setRecipientSelection("");
+      setManualRecipientName("");
+      return;
+    }
+
+    setAmbiguousUnits([]);
+    setSelectedCondominiumId(match.unit.condominiumId);
+    setSelectedUnitId(match.unit.id);
+    if (match.recipient?.kind === "resident") {
+      setRecipientSelection(match.recipient.id);
+      setManualRecipientName("");
+    } else if (match.recipient?.kind === "manual") {
+      setRecipientSelection(CORRESPONDENCE_RECIPIENT_OTHER);
+      setManualRecipientName(match.recipient.name);
+    } else {
+      setRecipientSelection("");
+      setManualRecipientName("");
+    }
+
+    requestAnimationFrame(() => {
+      submitRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+  }
+
+  function handleBarcode(code: string) {
+    lastCodeRef.current = code;
+    applyBarcodeMatch(matchCorrespondenceBarcode(code, barcodeUnits, unitResidents));
+  }
+
+  function chooseAmbiguousUnit(unit: CorrespondenceBarcodeUnit) {
+    applyBarcodeMatch(matchCorrespondenceUnit(unit, unitResidents, lastCodeRef.current));
+  }
+
+  const fieldClassName =
+    "flex h-12 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-sm";
+
   return (
     <form action={formAction} className="space-y-4">
       <input type="hidden" name="condo_slug" value={condoSlug} />
 
       <FormAlert error={state.error} success={state.success} />
+
+      <CorrespondenceBarcodeScanner onCode={handleBarcode} />
+
+      {scanFeedback && (
+        <p
+          className={
+            scanFeedback.status === "matched"
+              ? "rounded-md border border-emerald-200 bg-emerald-50 px-3 py-3 text-base text-emerald-950"
+              : "rounded-md border border-amber-200 bg-amber-50 px-3 py-3 text-base text-amber-950"
+          }
+        >
+          {scanFeedback.message}
+        </p>
+      )}
+
+      {ambiguousUnits.length > 0 && (
+        <div className="space-y-2">
+          {ambiguousUnits.map((matchUnit) => {
+            const unit = units.find((item) => item.id === matchUnit.id);
+            if (!unit) {
+              return null;
+            }
+
+            return (
+              <button
+                key={unit.id}
+                type="button"
+                className="min-h-12 w-full rounded-md border bg-white px-3 py-2 text-left text-base"
+                onClick={() => chooseAmbiguousUnit(matchUnit)}
+              >
+                {isMultiCondoSource
+                  ? formatUnitOptionLabel(unit, condominiumNamesById)
+                  : formatUnitWithTower(unit)}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {isMultiCondoSource && (
         <div className="space-y-2">
@@ -86,7 +242,7 @@ export function CorrespondenceForm({
               setRecipientSelection("");
               setManualRecipientName("");
             }}
-            className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+            className={fieldClassName}
             required
           >
             <option value="">Selecione o condomínio</option>
@@ -112,7 +268,7 @@ export function CorrespondenceForm({
             setRecipientSelection("");
             setManualRecipientName("");
           }}
-          className="flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+          className={fieldClassName}
           required
           disabled={isMultiCondoSource && !selectedCondominiumId}
         >
@@ -141,7 +297,7 @@ export function CorrespondenceForm({
                   setManualRecipientName("");
                 }
               }}
-              className="flex h-10 w-full rounded-md border border-input bg-white px-3 py-2 text-sm shadow-sm"
+              className="flex h-12 w-full rounded-md border border-input bg-white px-3 py-2 text-base shadow-sm"
               required
             >
               <option value="">Selecione o destinatário</option>
@@ -164,6 +320,7 @@ export function CorrespondenceForm({
                 onChange={(event) => setManualRecipientName(event.target.value)}
                 placeholder="Nome conforme consta na encomenda"
                 required
+                className="h-12 text-base"
               />
               <p className="text-xs text-muted-foreground">
                 Se o nome não constar na unidade, o aviso será encaminhado ao morador responsável.
@@ -184,14 +341,24 @@ export function CorrespondenceForm({
         <Input
           id="description"
           name="description"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
           placeholder="Ex: Encomenda Amazon, carta registrada..."
           required
+          className="h-12 text-base"
         />
       </div>
 
       <div className="space-y-2">
         <Label htmlFor="carrier">Remetente / transportadora (opcional)</Label>
-        <Input id="carrier" name="carrier" placeholder="Ex: Correios, Mercado Livre" />
+        <Input
+          id="carrier"
+          name="carrier"
+          value={carrier}
+          onChange={(event) => setCarrier(event.target.value)}
+          placeholder="Ex: Correios, Mercado Livre"
+          className="h-12 text-base"
+        />
       </div>
 
       <div className="space-y-2">
@@ -200,15 +367,15 @@ export function CorrespondenceForm({
           id="notes"
           name="notes"
           rows={3}
-          className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm"
+          className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-sm"
         />
       </div>
 
-      <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Registrando..." : "Registrar correspondência"}
+      <div ref={submitRef} className="flex flex-col gap-2 pt-2 sm:flex-row">
+        <Button type="submit" disabled={pending} className="h-12 w-full text-base sm:w-auto">
+          {pending ? "Registrando..." : "Avisar chegada da encomenda"}
         </Button>
-        <Button variant="outline" asChild>
+        <Button variant="outline" asChild className="h-12 w-full text-base sm:w-auto">
           <Link href={`/app/${condoSlug}/correspondence`}>Cancelar</Link>
         </Button>
       </div>

@@ -19,6 +19,7 @@ function mapUnitResidents(residents: ResidentWithUnit[]) {
       unit_id: resident.unit_id,
       full_name: resident.full_name,
       profile_id: resident.profile_id,
+      type: resident.type,
     }));
 }
 
@@ -43,7 +44,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
       <div className="mx-auto max-w-2xl space-y-6">
         <PageHeader
           title="Nova correspondência"
-          description="Registre encomenda ou carta informando condomínio, unidade e destinatário."
+          description="Leia o código da unidade para preencher o destinatário e avisar a chegada. Também dá para escolher condomínio, unidade e morador."
         />
 
         <Card>
@@ -77,7 +78,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
       <div className="mx-auto max-w-2xl space-y-6">
         <PageHeader
           title="Nova correspondência"
-          description={`Registre encomendas no bloco ${panel.block.label}.`}
+          description={`Leia o código da unidade no bloco ${panel.block.label} para avisar o morador, ou escolha a unidade na lista.`}
         />
 
         <Card>
@@ -108,7 +109,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         title="Nova correspondência"
-        description="Registre encomenda ou carta e avise o destinatário ou o morador responsável."
+        description="Leia o código da unidade para preencher o destinatário e avisar a chegada. Também dá para preencher manualmente."
       />
 
       <Card>
