@@ -23,15 +23,18 @@ interface AnnouncementsPageProps {
 async function AnnouncementsHeader({ condoSlug }: { condoSlug: string }) {
   const access = await requireCondoAccess(condoSlug);
   const isResident = access.role === ROLES.RESIDENT;
+  const isDoorman = access.role === ROLES.DOORMAN;
   const canCreate = access.permissions.canManageAnnouncements;
-  const canContactGranja = canCreate && !isGeneralCondominium(condoSlug);
+  const canContactGranja = canCreate && !isDoorman && !isGeneralCondominium(condoSlug);
 
   return (
     <PageHeader
       title="Avisos"
       description={
         isResident
-          ? "Comunicados publicados pelo condomínio. Somente leitura."
+          ? "Comunicados do condomínio e as respostas das suas mensagens."
+          : isDoorman
+            ? "Comunicados oficiais do condomínio."
           : canContactGranja
             ? "Comunicados com moradores, mensagens recebidas e conversas com a Granja Brasil."
             : "Comunicados do condomínio para moradores e portaria."

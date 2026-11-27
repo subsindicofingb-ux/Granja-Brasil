@@ -542,6 +542,7 @@ export interface Database {
           attachment_url: string | null;
           attachment_name: string | null;
           staff_only: boolean;
+          response_status: "open" | "answered" | "dismissed" | null;
           title: string;
           body: string;
           priority: AnnouncementPriority;
@@ -563,6 +564,7 @@ export interface Database {
           attachment_url?: string | null;
           attachment_name?: string | null;
           staff_only?: boolean;
+          response_status?: "open" | "answered" | "dismissed" | null;
           title: string;
           body: string;
           priority?: AnnouncementPriority;
@@ -584,6 +586,7 @@ export interface Database {
           attachment_url?: string | null;
           attachment_name?: string | null;
           staff_only?: boolean;
+          response_status?: "open" | "answered" | "dismissed" | null;
           title?: string;
           body?: string;
           priority?: AnnouncementPriority;

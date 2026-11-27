@@ -33,14 +33,23 @@ const iconMap = {
 
 function getPrimaryHrefs(role: Role): readonly string[] {
   if (role === ROLES.RESIDENT) {
-    return ["", "reservations", "announcements", "access-open", "visitors"];
+    return ["", "reservations", "announcements"];
   }
 
   if (role === ROLES.DOORMAN) {
-    return ["", "visitors", "vehicles", "correspondence", "announcements"];
+    return ["", "visitors", "vehicles"];
   }
 
-  return ["", "reservations", "vehicles", "visitors", "announcements"];
+  return ["", "reservations", "announcements"];
+}
+
+function getMobileLabel(href: string, fallback: string): string {
+  if (href === "") return "Início";
+  if (href === "visitors") return "Visitas";
+  if (href === "vehicles") return "Veículos";
+  if (href === "reservations") return "Reservas";
+  if (href === "announcements") return "Avisos";
+  return fallback;
 }
 
 type MobileBottomNavProps = {
@@ -65,40 +74,41 @@ export function MobileBottomNav({ condoSlug, access, onOpenMore }: MobileBottomN
 
   return (
     <nav
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-sky-200/80 bg-sky-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 w-full overflow-hidden border-t border-sky-200/80 bg-sky-50/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       aria-label="Menu principal"
     >
-      <div className="mx-auto flex max-w-lg items-stretch justify-between gap-1 px-1 pt-1">
+      <div
+        className="grid w-full"
+        style={{ gridTemplateColumns: `repeat(${primaryItems.length + 1}, minmax(0, 1fr))` }}
+      >
         {primaryItems.map((item) => {
           const href = item.href ? `${basePath}/${item.href}` : basePath;
           const isActive =
             item.href === "" ? pathname === basePath : pathname.startsWith(href);
           const Icon = iconMap[item.icon as keyof typeof iconMap] ?? LayoutDashboard;
-          const label = item.href === "" ? "Início" : item.label;
+          const label = getMobileLabel(item.href, item.label);
 
           return (
             <Link
               key={item.href || "home"}
               href={href}
               className={cn(
-                "flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-2 text-center",
-                isActive ? "bg-sky-100 text-sky-900" : "text-slate-700",
+                "flex min-h-[4.5rem] min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center",
+                isActive ? "bg-sky-100 text-sky-900" : "text-slate-800",
               )}
             >
-              <Icon className="h-6 w-6 shrink-0" aria-hidden />
-              <span className="max-w-full truncate text-[11px] font-semibold leading-tight">
-                {label}
-              </span>
+              <Icon className="h-7 w-7 shrink-0" aria-hidden />
+              <span className="text-sm font-semibold leading-none">{label}</span>
             </Link>
           );
         })}
         <button
           type="button"
           onClick={onOpenMore}
-          className="flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-2 text-center text-slate-700"
+          className="flex min-h-[4.5rem] min-w-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-slate-800"
         >
-          <MoreHorizontal className="h-6 w-6 shrink-0" aria-hidden />
-          <span className="text-[11px] font-semibold leading-tight">Mais</span>
+          <MoreHorizontal className="h-7 w-7 shrink-0" aria-hidden />
+          <span className="text-sm font-semibold leading-none">Mais</span>
         </button>
       </div>
     </nav>

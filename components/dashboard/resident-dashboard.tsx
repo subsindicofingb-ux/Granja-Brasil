@@ -448,15 +448,23 @@ export function ResidentDashboard({
               </div>
             ))}
 
-            {recentAnnouncements.length === 0 && pendingCorrespondence.length === 0 ? (
+            {recentAnnouncements.filter(
+              (announcement) =>
+                unreadIncomingSet.has(announcement.id) || unreadReplySet.has(announcement.id),
+            ).length === 0 && pendingCorrespondence.length === 0 ? (
               <div className="rounded-lg border border-dashed bg-muted/20 px-4 py-8 text-center">
-                <p className="text-sm font-medium">Nenhum aviso publicado</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Os comunicados do condomínio aparecerão aqui.
+                <p className="text-base font-medium">Nenhum aviso novo</p>
+                <p className="mt-1 text-base text-muted-foreground">
+                  Quando houver um comunicado, ele aparece aqui até você abrir.
                 </p>
               </div>
             ) : (
-              recentAnnouncements.map((announcement) => {
+              recentAnnouncements
+                .filter(
+                  (announcement) =>
+                    unreadIncomingSet.has(announcement.id) || unreadReplySet.has(announcement.id),
+                )
+                .map((announcement) => {
                 const isUnreadIncoming = unreadIncomingSet.has(announcement.id);
                 const hasUnreadReply = unreadReplySet.has(announcement.id);
 

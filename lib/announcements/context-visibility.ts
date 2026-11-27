@@ -6,6 +6,8 @@ export type AnnouncementViewContext = {
   profileId: string;
   /** Síndico/admin — falso para portaria (não vê conversas privadas síndico↔morador). */
   isStaff: boolean;
+  /** Portaria vê só comunicados oficiais, sem conversa particular. */
+  hidePrivateConversations?: boolean;
 };
 
 export function buildAnnouncementViewContext(input: {
@@ -18,6 +20,7 @@ export function buildAnnouncementViewContext(input: {
     condominiumId: input.condominiumId,
     profileId: input.profileId,
     isStaff: input.canManageAnnouncements && input.role !== ROLES.DOORMAN,
+    hidePrivateConversations: input.role === ROLES.DOORMAN,
   };
 }
 
@@ -61,6 +64,14 @@ export function isAnnouncementVisibleInContext(
     granjaCondominiumId !== null && announcement.condominium_id === granjaCondominiumId;
   const isLocalToContext = announcement.condominium_id === context.condominiumId;
   const isGranjaContext = granjaCondominiumId !== null && context.condominiumId === granjaCondominiumId;
+  const isPrivateConversation =
+    announcement.staff_only ||
+    Boolean(announcement.target_profile_id) ||
+    targetProfileIds.length > 0;
+
+  if (context.hidePrivateConversations && isPrivateConversation) {
+    return false;
+  }
 
   if (announcement.staff_only) {
     if (announcement.created_by === context.profileId) {

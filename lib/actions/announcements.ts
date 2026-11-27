@@ -24,6 +24,7 @@ import {
   createStaffToGranjaAnnouncement,
   getAnnouncementById,
   listAnnouncementReplies,
+  dismissAnnouncementResponse,
   markAnnouncementAsRead,
   updateAnnouncement,
 } from "@/lib/services/announcements";
@@ -505,4 +506,41 @@ export async function markAnnouncementViewedAction(
 
   revalidateAnnouncementPaths(condoSlug, announcementId);
   return { ok: true };
+}
+
+export async function dismissAnnouncementResponseAction(
+  _prev: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  const condoSlug = String(formData.get("condo_slug") ?? "");
+  const announcementId = String(formData.get("announcement_id") ?? "");
+
+  const access = await requireCondoPermission(
+    condoSlug,
+    (ctx) => ctx.permissions.canManageAnnouncements && ctx.role !== ROLES.DOORMAN,
+    { redirectTo: `/app/${condoSlug}/announcements/${announcementId}` },
+  );
+
+  const announcementResult = await getAnnouncementById(announcementId, access.condominium.id);
+
+  if (!announcementResult.ok) {
+    return { error: announcementResult.error ?? "Mensagem não encontrada." };
+  }
+
+  if (announcementResult.data.created_by === access.profile.id) {
+    return { error: "Quem enviou a mensagem não encerra a pendência." };
+  }
+
+  if (announcementResult.data.response_status !== "open") {
+    return { success: "Esta mensagem já não está pendente." };
+  }
+
+  const result = await dismissAnnouncementResponse({ announcementId });
+
+  if (!result.ok) {
+    return { error: result.error };
+  }
+
+  revalidateAnnouncementPaths(condoSlug, announcementId);
+  return { success: "Pendência encerrada. Nenhuma resposta é necessária." };
 }

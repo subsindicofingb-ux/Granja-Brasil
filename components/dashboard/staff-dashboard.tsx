@@ -52,6 +52,7 @@ export type StaffDashboardProps = {
   isGlobalRegistrationView: boolean;
   quickActions: Array<{ label: string; href: string }>;
   notificationAlertCount?: number;
+  pendingResponseAnnouncementIds?: string[];
 };
 
 type QuickActionTile = {
@@ -105,6 +106,7 @@ export function StaffDashboard({
   isGlobalRegistrationView,
   quickActions,
   notificationAlertCount = 0,
+  pendingResponseAnnouncementIds = [],
 }: StaffDashboardProps) {
   const base = `/app/${condoSlug}`;
   const showDashboardOverview = permissions.canViewDashboard;
@@ -241,6 +243,15 @@ export function StaffDashboard({
       href: `${base}/reservations?status=${RESERVATION_STATUS.AWAITING_RECEIPT}`,
       cta: "Ver reservas",
       tone: "border-blue-200 bg-blue-50 text-blue-950",
+    });
+  }
+
+  if (pendingResponseAnnouncementIds.length > 0) {
+    attentionItems.push({
+      message: `${pendingResponseAnnouncementIds.length} mensagem(ns) aguardando resposta.`,
+      href: `${base}/announcements/${pendingResponseAnnouncementIds[0]}`,
+      cta: "Responder",
+      tone: "border-amber-300 bg-amber-50 text-amber-950",
     });
   }
 

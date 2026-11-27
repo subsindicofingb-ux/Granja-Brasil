@@ -37,6 +37,7 @@ const ANNOUNCEMENT_SELECT = `
   attachment_url,
   attachment_name,
   staff_only,
+  response_status,
   title,
   body,
   priority,
@@ -72,6 +73,7 @@ function mapAnnouncement(row: AnnouncementRow): AnnouncementRecord {
     attachment_url: row.attachment_url,
     attachment_name: row.attachment_name,
     staff_only: row.staff_only,
+    response_status: row.response_status ?? null,
     title: row.title,
     body: row.body,
     priority: row.priority,
@@ -961,7 +963,7 @@ export async function countAnnouncementReads(
 export async function listAnnouncementReplies(
   parentAnnouncementId: string,
 ): Promise<ServiceResult<AnnouncementWithDetails[]>> {
-  const supabase = await createClient();
+  const supabase = await getAnnouncementWriteClient();
 
   const { data, error } = await supabase
     .from("announcements")
@@ -1015,6 +1017,7 @@ export async function createResidentAnnouncement(input: {
       input.destination === "granja" ? input.contextCondominiumId : null,
     tower_id: null,
     parent_id: null,
+    response_status: "open",
     attachment_url: input.attachmentUrl ?? null,
     attachment_name: input.attachmentName ?? null,
   });
@@ -1054,6 +1057,7 @@ export async function createStaffToGranjaAnnouncement(input: {
     target_condominium_id: input.sourceCondominiumId,
     tower_id: null,
     parent_id: null,
+    response_status: "open",
     attachment_url: input.attachmentUrl ?? null,
     attachment_name: input.attachmentName ?? null,
   });
@@ -1083,6 +1087,7 @@ export async function createEmployeeAdminMessage(input: {
     target_condominium_id: null,
     tower_id: null,
     parent_id: null,
+    response_status: "open",
     attachment_url: input.attachmentUrl ?? null,
     attachment_name: input.attachmentName ?? null,
   });
@@ -1161,6 +1166,13 @@ export async function createAnnouncementReply(input: {
   });
 
   if (result.ok) {
+    const writeClient = await getAnnouncementWriteClient();
+    const nextStatus = parent.created_by === input.createdBy ? "open" : "answered";
+    await writeClient
+      .from("announcements")
+      .update({ response_status: nextStatus })
+      .eq("id", parent.id);
+
     await clearAnnouncementReadsForOthers(parent.id, input.createdBy);
 
     if (parent.created_by && parent.created_by !== input.createdBy) {
@@ -1173,4 +1185,22 @@ export async function createAnnouncementReply(input: {
   }
 
   return result;
+}
+
+export async function dismissAnnouncementResponse(input: {
+  announcementId: string;
+}): Promise<ServiceResult<null>> {
+  const writeClient = await getAnnouncementWriteClient();
+
+  const { error } = await writeClient
+    .from("announcements")
+    .update({ response_status: "dismissed" })
+    .eq("id", input.announcementId)
+    .eq("response_status", "open");
+
+  if (error) {
+    return serviceError(mapSupabaseError(error));
+  }
+
+  return serviceOk(null);
 }

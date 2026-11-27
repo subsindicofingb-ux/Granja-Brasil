@@ -52,6 +52,7 @@ export type DashboardData = {
   recentAnnouncements: AnnouncementWithDetails[];
   unreadAnnouncementIds: string[];
   unreadReplyThreadIds: string[];
+  pendingResponseAnnouncementIds: string[];
   isUnitScoped: boolean;
 };
 
@@ -396,6 +397,14 @@ export async function getDashboardData(
     recentAnnouncements: announcementsResult.data,
     unreadAnnouncementIds: unreadState.unreadIncomingIds,
     unreadReplyThreadIds: unreadState.unreadReplyThreadIds,
+    pendingResponseAnnouncementIds: allAnnouncementsResult.data
+      .filter(
+        (announcement) =>
+          announcement.response_status === "open" &&
+          !announcement.parent_id &&
+          announcement.created_by !== viewContext.profileId,
+      )
+      .map((announcement) => announcement.id),
     isUnitScoped,
   });
 }

@@ -28,6 +28,7 @@ import { AnnouncementDisplayStatusBadge } from "@/components/announcements/annou
 import { AnnouncementForm } from "@/components/announcements/announcement-form";
 import { AnnouncementReadReceipts } from "@/components/announcements/announcement-read-receipts";
 import { AnnouncementReadTracker } from "@/components/announcements/announcement-read-tracker";
+import { AnnouncementResponseActions } from "@/components/announcements/announcement-response-actions";
 import { AnnouncementReplyForm } from "@/components/announcements/announcement-reply-form";
 import { ErrorAlert, SuccessAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
@@ -171,6 +172,13 @@ export default async function AnnouncementDetailPage({
       {shouldTrackRead && (
         <AnnouncementReadTracker condoSlug={condoSlug} announcementId={announcementId} />
       )}
+      {announcement.response_status === "open" &&
+        !isAuthor &&
+        !isResidentView &&
+        access.role !== ROLES.DOORMAN &&
+        access.permissions.canManageAnnouncements && (
+          <AnnouncementResponseActions condoSlug={condoSlug} announcementId={announcement.id} />
+        )}
       <PageHeader
         title={announcement.title}
         description={

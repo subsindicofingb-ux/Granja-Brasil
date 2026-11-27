@@ -187,6 +187,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
     recentAnnouncements,
     unreadAnnouncementIds,
     unreadReplyThreadIds,
+    pendingResponseAnnouncementIds,
   } = result.data;
 
   if (access.role === ROLES.RESIDENT) {
@@ -413,6 +414,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       isGlobalRegistrationView={isGlobalRegistrationView}
       quickActions={quickActions}
       notificationAlertCount={notificationAlertCount}
+      pendingResponseAnnouncementIds={pendingResponseAnnouncementIds}
     />
   );
 }
