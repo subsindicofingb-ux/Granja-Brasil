@@ -90,8 +90,9 @@ function captureWrappedField(lines: string[], label: RegExp) {
 
     let value = trimFieldNoise(match[1] ?? "");
     const next = (lines[index + 1] ?? "").trim();
-    if (value && /^[A-Za-zÀ-ÿ]{3,14}$/.test(next) && /(?:,|\b(?:de|da|do|e))$/i.test(value)) {
-      value = trimFieldNoise(`${value} ${next}`);
+    const nextWord = next.match(/^[A-Za-zÀ-ÿ]{3,14}/)?.[0];
+    if (value && nextWord && /(?:,|\b(?:de|da|do|e))$/i.test(value)) {
+      value = trimFieldNoise(`${value} ${nextWord}`);
     }
     return value;
   }
@@ -194,9 +195,42 @@ function parsePlace(raw: string | null) {
   };
 }
 
+const NAME_BREAKS = new Set([
+  "RUA",
+  "AVENIDA",
+  "AV",
+  "ESTRADA",
+  "EST",
+  "ALAMEDA",
+  "TRAVESSA",
+  "RODOVIA",
+  "PRACA",
+  "AP",
+  "APTO",
+  "APT",
+  "APARTAMENTO",
+  "ED",
+  "EDIFICIO",
+  "BLOCO",
+  "CASA",
+  "CEP",
+]);
+
 function extractPersonName(line: string) {
   const cleaned = line.replace(/^[^A-Za-zÀ-ÿ]+/, "");
-  const name = cleaned.match(/[A-Za-zÀ-ÿ]{2,}(?:\s+[A-Za-zÀ-ÿ]{2,}){1,5}/)?.[0] ?? "";
+  const kept: string[] = [];
+  for (const word of cleaned.split(/\s+/)) {
+    const letters = word.replace(/[^A-Za-zÀ-ÿ]/g, "");
+    if (letters.length < 2 || /\d/.test(word) || NAME_BREAKS.has(fold(letters))) {
+      break;
+    }
+    kept.push(letters);
+    if (kept.length === 6) {
+      break;
+    }
+  }
+
+  const name = kept.join(" ");
   return looksLikePersonName(name) ? name : null;
 }
 
@@ -206,7 +240,7 @@ function looksLikePersonName(line: string) {
     return false;
   }
   if (
-    /\b(LTDA|EIRELI|COMERCIO|ENDERECO|COMPLEMENTO|REFERENCIA|DESTINATARIO|DANFE|ENVIO|CORREIOS|CEP|CIDADE|DESPACHAR)\b/.test(
+    /\b(LTDA|EIRELI|COMERCIO|ENDERECO|COMPLEMENTO|REFERENCIA|DESTINATARIO|DANFE|ENVIO|CORREIOS|CEP|CIDADE|DESPACHAR|TOTAL|EXPRESS|MERCADO|LIVRE|SHOPEE|AMAZON|JADLOG|LOGGI|SHEIN|MAGALU)\b/.test(
       folded,
     )
   ) {
@@ -214,7 +248,8 @@ function looksLikePersonName(line: string) {
   }
 
   const words = folded.split(/[^A-Z]+/).filter((word) => word.length > 1);
-  return words.length >= 2 && words.length <= 6;
+  const substantial = words.filter((word) => word.length >= 3);
+  return substantial.length >= 2 && words.length <= 6;
 }
 
 function splitBuyerCode(line: string) {
@@ -227,6 +262,33 @@ function splitBuyerCode(line: string) {
 
 function buyerCodeOnLine(line: string) {
   return fold(line).match(/\(([A-Z]{2,}\d{2,})\)/)?.[1] ?? null;
+}
+
+function skipNameGap(line: string) {
+  if (buyerCodeOnLine(line)) {
+    return true;
+  }
+
+  const words = fold(line).match(/[A-Z]{3,}/g) ?? [];
+  return words.length < 2;
+}
+
+function nameAbove(lines: string[], index: number) {
+  let code: string | null = null;
+  for (let back = index - 1; back >= Math.max(0, index - 6); back -= 1) {
+    const line = lines[back] ?? "";
+    code = code ?? buyerCodeOnLine(line);
+    const name = extractPersonName(line);
+    if (name) {
+      const split = splitBuyerCode(name);
+      return { name: split.name, code: split.code ?? code };
+    }
+    if (!skipNameGap(line)) {
+      break;
+    }
+  }
+
+  return { name: null as string | null, code };
 }
 
 function readRecipient(lines: string[]) {
@@ -243,39 +305,16 @@ function readRecipient(lines: string[]) {
   const addressIndexes = lines
     .map((line, index) => (/\bendere[cç]o\b/i.test(line) ? index : -1))
     .filter((index) => index >= 0);
-  let addressIndex = -1;
+  let found = { name: null as string | null, code: null as string | null };
   for (const index of [...addressIndexes].reverse()) {
-    if (extractPersonName(lines[index - 1] ?? "") || extractPersonName(lines[index - 2] ?? "")) {
-      addressIndex = index;
-      break;
+    const above = nameAbove(lines, index);
+    if (above.name) {
+      return above;
     }
-  }
-  if (addressIndex < 0) {
-    addressIndex = addressIndexes[addressIndexes.length - 1] ?? -1;
-  }
-  if (addressIndex < 0) {
-    return { name: null, code: null };
+    found = above.code ? above : found;
   }
 
-  let code: string | null = null;
-  for (let index = addressIndex - 1; index >= Math.max(0, addressIndex - 3); index -= 1) {
-    const line = lines[index] ?? "";
-    code = code ?? buyerCodeOnLine(line);
-    const name = extractPersonName(line);
-    if (name) {
-      const split = splitBuyerCode(name);
-      return { name: split.name, code: split.code ?? code };
-    }
-    if (buyerCodeOnLine(line)) {
-      continue;
-    }
-    if (fold(line).replace(/[^A-Z0-9]/g, "").length <= 2) {
-      continue;
-    }
-    break;
-  }
-
-  return { name: null, code };
+  return found;
 }
 
 function readSender(lines: string[]) {
@@ -312,6 +351,24 @@ function readSender(lines: string[]) {
   return { senderName: null, senderDocument: null };
 }
 
+function matchShipment(compact: string) {
+  if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(compact) || /^[A-Z]{3,6}\d{6,16}[A-Z]{0,3}$/.test(compact)) {
+    return compact;
+  }
+  return null;
+}
+
+function shipmentCode(value: string) {
+  const compact = fold(value).replace(/[^A-Z0-9]/g, "");
+  const direct = matchShipment(compact);
+  if (direct) {
+    return direct;
+  }
+
+  const repaired = compact.replace(/(\d)[IL](?=\d)/g, "$1").replace(/(\d)O(?=\d)/g, "$10");
+  return repaired === compact ? null : matchShipment(repaired);
+}
+
 function readTracking(lines: string[], codes: string[]) {
   for (const line of lines) {
     const labeled = fold(line).match(/\bENV[A-Z]{1,4}\D{0,12}(\d{10,14})\b/);
@@ -320,16 +377,20 @@ function readTracking(lines: string[], codes: string[]) {
     }
   }
 
-  for (const line of lines) {
-    const correios = fold(line).match(/\b([A-Z]{2}\d{9}[A-Z]{2})\b/);
-    if (correios?.[1]) {
-      return correios[1];
+  const tokens = [
+    ...codes,
+    ...lines.flatMap((line) => fold(line).split(/[^A-Z0-9]+/)),
+  ];
+  for (const value of tokens) {
+    const code = shipmentCode(value);
+    if (code) {
+      return code;
     }
   }
 
   for (const code of codes) {
-    const compact = code.replace(/\s+/g, "").toUpperCase();
-    if (/^[A-Z]{2}\d{9}[A-Z]{2}$/.test(compact) || /^\d{10,14}$/.test(compact)) {
+    const compact = code.replace(/\s+/g, "");
+    if (/^\d{10,14}$/.test(compact)) {
       return compact;
     }
   }
@@ -342,6 +403,194 @@ function readTracking(lines: string[], codes: string[]) {
   }
 
   return null;
+}
+
+function readVolumeCode(lines: string[], trackingCode: string | null) {
+  for (const line of lines) {
+    const compact = fold(line).replace(/[^A-Z0-9]/g, "");
+    const digits = compact.replace(/\D/g, "");
+    if (
+      digits.length >= 16 &&
+      digits.length <= 22 &&
+      digits.length >= compact.length * 0.8 &&
+      digits !== trackingCode
+    ) {
+      return digits;
+    }
+  }
+  return null;
+}
+
+function readService(lines: string[]) {
+  const folded = lines.map((line) => fold(line));
+  if (!folded.some((line) => line.includes("TOTAL EXPRESS") || line.includes("TOTALEXPRESS"))) {
+    return null;
+  }
+  return folded.some((line) => /\bSTD\b/.test(line)) ? "STD" : null;
+}
+
+function readCarrierRoute(lines: string[]) {
+  for (const line of lines) {
+    const route = fold(line).match(/\b\d{2}-[A-Z]{2}-[A-Z]{2}-[A-Z0-9]+(?:-\[[A-Z0-9]+\])?/);
+    if (route?.[0]) {
+      return route[0];
+    }
+  }
+  return null;
+}
+
+const BRAZIL_STATES = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG",
+  "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+]);
+
+function titleCasePlace(value: string) {
+  return titleCase(value).replace(/\s+([A-Za-z]{2})$/g, (suffix, state: string) => {
+    const upper = state.toUpperCase();
+    return BRAZIL_STATES.has(upper) ? ` ${upper}` : suffix;
+  });
+}
+
+function looksLikeStreet(line: string) {
+  return /^(?:av\.?|avenida|rua|r\.|estrada|est\.?|alameda|travessa|rodovia|pra[cç]a)\b/i.test(line);
+}
+
+function lineCep(line: string) {
+  const match = line.match(/^(\d{5})\s*-?\s*(\d{3})(?:\s+(.+))?$/);
+  if (!match?.[1] || !match[2]) {
+    return null;
+  }
+  return {
+    cep: `${match[1]}-${match[2]}`,
+    city: match[3]?.trim() || null,
+  };
+}
+
+type PlaceHit = {
+  unitNumber: string | null;
+  buildingName: string | null;
+  block: string | null;
+  score: number;
+};
+
+function scorePlace(
+  place: { unitNumber: string | null; buildingName: string | null; block: string | null },
+  line: string,
+) {
+  let score = 0;
+  if (place.unitNumber) {
+    score += place.unitNumber.length >= 3 ? 4 : 2;
+    if (place.buildingName) {
+      score += 5;
+    }
+  } else if (place.buildingName) {
+    score += 3;
+  }
+  if (place.block) {
+    score += 2;
+  }
+  if (/\b(?:XSP|SRJ|XMG|XRS|XPR|XSC|CSP)\d/.test(fold(line))) {
+    score -= 8;
+  }
+  return score;
+}
+
+function longerUnit(left: string, right: string) {
+  return left.length >= right.length ? left : right;
+}
+
+function choosePlace(hits: PlaceHit[]) {
+  const usable = hits.filter((hit) => hit.score > 0);
+  const pool = usable.length > 0 ? usable : hits;
+  let unitNumber: string | null = null;
+  let unitScore = -1;
+  let buildingName: string | null = null;
+  let buildingScore = -1;
+  let block: string | null = null;
+  let blockScore = -1;
+
+  for (const hit of pool) {
+    if (hit.unitNumber) {
+      const extendsCurrent =
+        unitNumber !== null &&
+        (hit.unitNumber.startsWith(unitNumber) || unitNumber.startsWith(hit.unitNumber));
+      if (extendsCurrent && unitNumber) {
+        const longer = longerUnit(hit.unitNumber, unitNumber);
+        if (longer === hit.unitNumber && hit.score + 3 >= unitScore) {
+          unitNumber = longer;
+          unitScore = Math.max(unitScore, hit.score);
+        }
+      } else if (hit.score > unitScore) {
+        unitNumber = hit.unitNumber;
+        unitScore = hit.score;
+      }
+    }
+    if (hit.buildingName && hit.score > buildingScore) {
+      buildingName = hit.buildingName;
+      buildingScore = hit.score;
+    }
+    if (hit.block && hit.score > blockScore) {
+      block = hit.block;
+      blockScore = hit.score;
+    }
+  }
+
+  return { unitNumber, buildingName, block };
+}
+
+function readRecipientBlock(lines: string[]) {
+  const start = lines.findIndex((line) => /destinat[aá]rio/i.test(line));
+  const scoped = start >= 0 ? lines.slice(start, start + 8) : lines;
+  const place = choosePlace(
+    lines.map((line) => {
+      const parsed = parsePlace(line);
+      return { ...parsed, score: scorePlace(parsed, line) };
+    }),
+  );
+  let address: string | null = null;
+  let neighborhood: string | null = null;
+  let cep: string | null = null;
+  let city: string | null = null;
+
+  for (const line of scoped) {
+    if (shipmentCode(line) || /^\d{16,}$/.test(fold(line).replace(/\s+/g, ""))) {
+      break;
+    }
+
+    const cepLine = lineCep(line);
+    if (cepLine) {
+      cep = cep ?? cepLine.cep;
+      city = city ?? cepLine.city;
+      continue;
+    }
+    if (/destinat[aá]rio/i.test(line) || extractPersonName(line)) {
+      continue;
+    }
+    const placeOnLine = parsePlace(line);
+    if (!address && (looksLikeStreet(line) || placeOnLine.unitNumber)) {
+      address = line;
+      continue;
+    }
+    if (placeOnLine.buildingName && !placeOnLine.unitNumber) {
+      continue;
+    }
+    if (
+      address &&
+      !neighborhood &&
+      !city &&
+      /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.'-]{1,40}$/.test(line)
+    ) {
+      neighborhood = line;
+    }
+  }
+
+  const cityParts = [neighborhood, city].filter(Boolean).join(", ");
+  return {
+    place,
+    address,
+    cep,
+    city: cityParts || null,
+  };
 }
 
 function parseNfeKey(key: string) {
@@ -493,16 +742,27 @@ export function parseShippingLabel(text: string, codes: string[] = []): ParsedSh
     trimFieldNoise(captureField(lines, /complemento\s*:?\s*(.*)/i) ?? ""),
     160,
   );
-  const place = parsePlace(complement);
+  const recipientBlock = readRecipientBlock(lines);
+  const complementPlace = parsePlace(complement);
+  const place = choosePlace([
+    { ...recipientBlock.place, score: scorePlace(recipientBlock.place, complement ?? "") },
+    { ...complementPlace, score: scorePlace(complementPlace, complement ?? "") },
+  ]);
   const reference = limit(trimFieldNoise(captureField(lines, /refer[eê]ncia\s*:?\s*(.*)/i) ?? ""), 160);
-  const route = folded.match(/\b[A-Z]{3}\d{1,2}\s*>\s*[A-Z]{3}\d{1,2}(?:\s*>\s*[A-Z]{3}\d{1,2})*/)?.[0] ?? null;
+  const route =
+    folded.match(/\b[A-Z]{3}\d{1,2}\s*>\s*[A-Z]{3}\d{1,2}(?:\s*>\s*[A-Z]{3}\d{1,2})*/)?.[0] ??
+    readCarrierRoute(lines);
   const eta = folded.match(/\b(?:SEG|TER|QUA|QUI|SEX|SAB|DOM)\s+\d{2}\/\d{2}\/\d{4}\b/)?.[0] ?? null;
   const dispatch = fixBrokenSlash(
     trimFieldNoise(captureField(lines, /desp\w{0,6}char\s*[:.]?\s*(.*)/i) ?? ""),
   );
-  const address = captureWrappedField(lines, /endere[cç]o\s*:?\s*(.*)/i);
-  const city = captureWrappedField(lines, /cidade de destino\s*:?\s*(.*)/i);
-  const cep = formatCep(folded.match(/\bCEP\b\s*:?\s*(\d{5})\s*-?\s*(\d{3})\b/)?.[0] ?? null);
+  const labeledAddress = captureWrappedField(lines, /endere[cç]o\s*:?\s*(.*)/i);
+  const labeledCity = captureWrappedField(lines, /cidade de destino\s*:?\s*(.*)/i);
+  const address = labeledAddress || recipientBlock.address || "";
+  const city = labeledCity || recipientBlock.city || "";
+  const cep =
+    recipientBlock.cep ??
+    formatCep(folded.match(/\bCEP\b\s*:?\s*(\d{5})\s*-?\s*(\d{3})\b/)?.[0] ?? null);
   const carrierBrand = detectBrand(lines, codes);
   const recipientName = recipient.name ? titleCase(recipient.name) : null;
 
@@ -521,7 +781,7 @@ export function parseShippingLabel(text: string, codes: string[] = []): ParsedSh
     dispatch: dispatch ? titleCase(dispatch) : null,
     eta: eta ? titleCase(eta) : null,
     destinationAddress: address ? titleCase(address) : null,
-    destinationCity: city ? titleCase(city) : null,
+    destinationCity: city ? titleCasePlace(city) : null,
     destinationCep: cep,
     senderName: sender.senderName,
     senderDocument: sender.senderDocument,
@@ -531,11 +791,17 @@ export function parseShippingLabel(text: string, codes: string[] = []): ParsedSh
     carrier: null,
     notes: "",
   };
+  const service = readService(lines);
+  const volumeCode = readVolumeCode(lines, parsed.trackingCode);
+  const extraNotes = [
+    service ? `Serviço: ${service}` : null,
+    volumeCode ? `Código ${volumeCode}` : null,
+  ].filter(Boolean);
 
   return {
     ...parsed,
     description: buildDescription(parsed),
     carrier: buildCarrier(carrierBrand, sender.senderName),
-    notes: buildNotes(parsed),
+    notes: [buildNotes(parsed), ...extraNotes].filter(Boolean).join("\n").slice(0, 2000),
   };
 }

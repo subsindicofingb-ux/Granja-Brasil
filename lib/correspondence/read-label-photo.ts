@@ -49,9 +49,8 @@ async function getWorker() {
         },
       });
       await worker.setParameters({
-        tessedit_pageseg_mode: tesseract.PSM.SINGLE_COLUMN,
+        tessedit_pageseg_mode: tesseract.PSM.SINGLE_BLOCK,
         preserve_interword_spaces: "1",
-        user_defined_dpi: "300",
       });
       return worker;
     })().catch((error: unknown) => {
@@ -131,7 +130,7 @@ function labelCanvas(image: HTMLImageElement) {
     : null;
   const sourceWidth = crop?.width ?? image.naturalWidth;
   const sourceHeight = crop?.height ?? image.naturalHeight;
-  const scale = Math.min(1, OCR_MAX_EDGE / Math.max(sourceWidth, sourceHeight));
+  const scale = Math.min(OCR_MAX_EDGE / sourceWidth, 2600 / sourceHeight);
   return stretchContrast(
     drawCanvas(
       image,
@@ -174,12 +173,68 @@ function stretchContrast(canvas: HTMLCanvasElement) {
   return canvas;
 }
 
-function danfeExcerpt(text: string) {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => /danfe|\btipo\b|\bnf\b|s[eé]rie|emiss[aã]o|\d{20,}/i.test(line))
-    .join("\n");
+const TEXT_BANDS = [0, 0.4, 0.72, 1];
+
+function labelBands(source: HTMLCanvasElement) {
+  if (source.height < 200) {
+    return [];
+  }
+
+  const bands: HTMLCanvasElement[] = [];
+  for (let index = 0; index < TEXT_BANDS.length - 1; index += 1) {
+    bands.push(
+      sliceCanvas(
+        source,
+        Math.round(source.height * (TEXT_BANDS[index] ?? 0)),
+        Math.round(source.height * (TEXT_BANDS[index + 1] ?? 1)),
+      ),
+    );
+  }
+  return bands;
+}
+
+function textStrips(source: HTMLCanvasElement) {
+  const context = source.getContext("2d", { willReadFrequently: true });
+  const frame = context?.getImageData(0, 0, source.width, source.height);
+  if (!frame) {
+    return [];
+  }
+
+  const width = source.width;
+  const from = Math.round(source.height * 0.48);
+  const to = Math.round(source.height * 0.93);
+  const scale = width / 1800;
+  const minimum = 6 * scale;
+  const maximum = 110 * scale;
+  const runs: Array<[number, number]> = [];
+  let start = -1;
+
+  for (let y = from; y <= to; y += 1) {
+    let transitions = 0;
+    let previousDark = false;
+    if (y < to) {
+      for (let x = 0; x < width; x += 4) {
+        const dark = (frame.data[(y * width + x) * 4] ?? 255) < 140;
+        if (dark !== previousDark) {
+          transitions += 1;
+          previousDark = dark;
+        }
+      }
+    }
+
+    const textLike = transitions >= minimum && transitions <= maximum;
+    if (textLike && start < 0) {
+      start = y;
+    }
+    if (!textLike && start >= 0) {
+      if (y - start >= 24) {
+        runs.push([Math.max(from, start - 8), Math.min(to, y + 8)]);
+      }
+      start = -1;
+    }
+  }
+
+  return runs.slice(0, 4).map(([top, bottom]) => sliceCanvas(source, top, bottom));
 }
 
 function sliceCanvas(source: HTMLCanvasElement, top: number, bottom: number) {
@@ -191,8 +246,25 @@ function sliceCanvas(source: HTMLCanvasElement, top: number, bottom: number) {
   return canvas;
 }
 
+const BARCODE_WINDOWS = [
+  [0.32, 0.56],
+  [0.5, 0.78],
+  [0.72, 0.98],
+] as const;
+
+function barcodeWindows(source: HTMLCanvasElement) {
+  if (source.height < 200) {
+    return [];
+  }
+
+  return BARCODE_WINDOWS.map(([from, to]) =>
+    sliceCanvas(source, Math.round(source.height * from), Math.round(source.height * to)),
+  );
+}
+
 async function readCodes(canvas: HTMLCanvasElement) {
   const found = new Set<string>();
+  const regions = [canvas, ...barcodeWindows(canvas)];
   const Detector = (
     window as Window & {
       BarcodeDetector?: new (options?: { formats?: string[] }) => BarcodeDetectorInstance;
@@ -202,11 +274,13 @@ async function readCodes(canvas: HTMLCanvasElement) {
   if (Detector) {
     try {
       const detector = new Detector({ formats: CODE_FORMATS });
-      const codes = await detector.detect(canvas);
-      for (const code of codes) {
-        const value = code.rawValue?.trim();
-        if (value) {
-          found.add(value);
+      for (const region of regions) {
+        const codes = await detector.detect(region);
+        for (const code of codes) {
+          const value = code.rawValue?.trim();
+          if (value) {
+            found.add(value);
+          }
         }
       }
     } catch {
@@ -214,19 +288,13 @@ async function readCodes(canvas: HTMLCanvasElement) {
     }
   }
 
-  if (found.size > 0) {
+  if (found.size >= 2) {
     return [...found];
   }
 
   try {
     const { BrowserMultiFormatReader } = await import("@zxing/browser");
     const reader = new BrowserMultiFormatReader();
-    const regions = [canvas];
-    if (canvas.height > 200) {
-      regions.push(sliceCanvas(canvas, 0, Math.round(canvas.height * 0.42)));
-      regions.push(sliceCanvas(canvas, Math.round(canvas.height * 0.55), canvas.height));
-    }
-
     for (const region of regions) {
       try {
         const value = reader.decodeFromCanvas(region).getText()?.trim();
@@ -252,23 +320,16 @@ export async function readLabelPhoto(file: File, onStatus?: (message: string) =>
     const prepared = labelCanvas(image);
     onStatus?.("Lendo a etiqueta…");
     const [worker, codes] = await Promise.all([getWorker(), readCodes(prepared)]);
-    const tesseract = await import("tesseract.js");
-    const result = await worker.recognize(prepared);
-    let footerText = "";
-    try {
-      await worker.setParameters({ tessedit_pageseg_mode: tesseract.PSM.SINGLE_BLOCK });
-      const footer = await worker.recognize(
-        sliceCanvas(prepared, Math.round(prepared.height * 0.68), prepared.height),
-      );
-      footerText = danfeExcerpt(footer.data.text ?? "");
-    } catch {
-      footerText = "";
-    } finally {
-      await worker
-        .setParameters({ tessedit_pageseg_mode: tesseract.PSM.SINGLE_COLUMN })
-        .catch(() => undefined);
+    const parts: string[] = [];
+    for (const band of [...labelBands(prepared), ...textStrips(prepared)]) {
+      const result = await worker.recognize(band);
+      parts.push(result.data.text ?? "");
     }
-    return { text: `${result.data.text ?? ""}\n${footerText}`, codes };
+    if (parts.length === 0) {
+      const result = await worker.recognize(prepared);
+      parts.push(result.data.text ?? "");
+    }
+    return { text: parts.join("\n"), codes };
   } finally {
     statusListener = null;
   }
