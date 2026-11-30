@@ -44,7 +44,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
       <div className="mx-auto max-w-2xl space-y-6">
         <PageHeader
           title="Nova correspondência"
-          description="Leia o código da unidade para preencher o destinatário e avisar a chegada. Também dá para escolher condomínio, unidade e morador."
+          description="Fotografe a etiqueta para preencher unidade, destinatário e remetente. Também dá para escolher condomínio, unidade e morador."
         />
 
         <Card>
@@ -78,7 +78,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
       <div className="mx-auto max-w-2xl space-y-6">
         <PageHeader
           title="Nova correspondência"
-          description={`Leia o código da unidade no bloco ${panel.block.label} para avisar o morador, ou escolha a unidade na lista.`}
+          description={`Fotografe a etiqueta no bloco ${panel.block.label} para avisar o morador, ou escolha a unidade na lista.`}
         />
 
         <Card>
@@ -109,7 +109,7 @@ export default async function NewCorrespondencePage({ params }: NewCorrespondenc
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         title="Nova correspondência"
-        description="Leia o código da unidade para preencher o destinatário e avisar a chegada. Também dá para preencher manualmente."
+        description="Fotografe a etiqueta para preencher unidade, destinatário e remetente. Também dá para preencher manualmente."
       />
 
       <Card>

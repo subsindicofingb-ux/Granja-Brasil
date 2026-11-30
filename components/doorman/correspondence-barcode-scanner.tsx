@@ -3,9 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Camera, ScanBarcode } from "lucide-react";
+import { readLabelPhoto, releaseLabelReader } from "@/lib/correspondence/read-label-photo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+
+export type CorrespondenceLabelReading = {
+  text: string;
+  codes: string[];
+};
 
 type ScannerControls = {
   stop: () => void;
@@ -36,6 +42,7 @@ const CAMERA_FORMATS = [
 
 interface CorrespondenceBarcodeScannerProps {
   onCode: (code: string) => void;
+  onLabel?: (reading: CorrespondenceLabelReading) => void;
 }
 
 function getBarcodeDetector() {
@@ -46,13 +53,16 @@ function getBarcodeDetector() {
   return (window as Window & { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector ?? null;
 }
 
-export function CorrespondenceBarcodeScanner({ onCode }: CorrespondenceBarcodeScannerProps) {
+export function CorrespondenceBarcodeScanner({ onCode, onLabel }: CorrespondenceBarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [manualCode, setManualCode] = useState("");
+  const [readingLabel, setReadingLabel] = useState(false);
+  const [labelStatus, setLabelStatus] = useState("");
 
   useEffect(() => {
     if (window.matchMedia("(pointer: fine)").matches) {
@@ -64,6 +74,7 @@ export function CorrespondenceBarcodeScanner({ onCode }: CorrespondenceBarcodeSc
     return () => {
       stopRef.current?.();
       stopRef.current = null;
+      void releaseLabelReader();
     };
   }, []);
 
@@ -71,6 +82,35 @@ export function CorrespondenceBarcodeScanner({ onCode }: CorrespondenceBarcodeSc
     stopRef.current?.();
     stopRef.current = null;
     setCameraOpen(false);
+  }
+
+  async function readPhoto(file: File | undefined) {
+    if (!file || !onLabel) {
+      return;
+    }
+
+    stopCamera();
+    setCameraError("");
+    setReadingLabel(true);
+    setLabelStatus("Abrindo a foto…");
+    try {
+      const reading = await readLabelPhoto(file, setLabelStatus);
+      onLabel(reading);
+      setLabelStatus("Etiqueta lida. Confira os dados antes de avisar.");
+    } catch (error) {
+      setLabelStatus("");
+      const message = error instanceof Error ? error.message : "";
+      setCameraError(
+        message.startsWith("Não ")
+          ? message
+          : "Não consegui ler a etiqueta. Na primeira vez é preciso internet. Tente outra foto ou preencha os dados.",
+      );
+    } finally {
+      setReadingLabel(false);
+      if (photoRef.current) {
+        photoRef.current.value = "";
+      }
+    }
   }
 
   function publishCode(code: string) {
@@ -217,13 +257,38 @@ export function CorrespondenceBarcodeScanner({ onCode }: CorrespondenceBarcodeSc
       <div className="space-y-1">
         <p className="flex items-center gap-2 text-base font-semibold">
           <ScanBarcode className="size-5" aria-hidden />
-          Ler código de barras
+          Ler etiqueta
         </p>
         <p className="text-sm text-muted-foreground">
-          Aponte para o código da unidade, como 304, APTO 304 ou CASA 01. O leitor de mão também funciona neste campo.
-          O código de rastreio da transportadora entra na descrição.
+          Fotografe a etiqueta inteira para preencher unidade, destinatário, remetente e nota. O leitor de mão
+          continua valendo para o código da unidade, como 304 ou APTO 304.
         </p>
       </div>
+
+      {onLabel && (
+        <div className="space-y-2">
+          <input
+            ref={photoRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={(event) => {
+              void readPhoto(event.target.files?.[0]);
+            }}
+          />
+          <Button
+            type="button"
+            className="h-12 w-full text-base"
+            disabled={readingLabel}
+            onClick={() => photoRef.current?.click()}
+          >
+            <Camera className="size-5" aria-hidden />
+            {readingLabel ? "Lendo etiqueta…" : "Fotografar etiqueta"}
+          </Button>
+          {labelStatus && <p className="text-sm text-muted-foreground">{labelStatus}</p>}
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="correspondence_barcode" className="text-base">
@@ -255,9 +320,15 @@ export function CorrespondenceBarcodeScanner({ onCode }: CorrespondenceBarcodeSc
         />
       </div>
 
-      <Button type="button" className="h-12 w-full text-base" onClick={() => void openCamera()}>
-        <Camera className="size-5" aria-hidden />
-        Abrir câmera
+      <Button
+        type="button"
+        variant="outline"
+        className="h-12 w-full text-base"
+        disabled={readingLabel}
+        onClick={() => void openCamera()}
+      >
+        <ScanBarcode className="size-5" aria-hidden />
+        Ler só o código pela câmera
       </Button>
 
       {cameraError && <p className="text-sm text-destructive">{cameraError}</p>}

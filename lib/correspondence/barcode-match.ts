@@ -1,3 +1,5 @@
+import type { ParsedShippingLabel } from "@/lib/correspondence/label-parse";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -27,28 +29,33 @@ export type CorrespondenceBarcodeRecipient =
   | { kind: "resident"; id: string }
   | { kind: "manual"; name: string };
 
+type LabelFill = {
+  notes?: string | null;
+  printedRecipientName?: string | null;
+};
+
 export type CorrespondenceBarcodeMatch =
-  | {
+  | ({
       status: "matched";
       unit: CorrespondenceBarcodeUnit;
       recipient: CorrespondenceBarcodeRecipient | null;
       description: string;
       carrier: string | null;
       message: string;
-    }
-  | {
+    } & LabelFill)
+  | ({
       status: "ambiguous";
       units: CorrespondenceBarcodeUnit[];
       description: string;
       carrier: string | null;
       message: string;
-    }
-  | {
+    } & LabelFill)
+  | ({
       status: "unmatched";
       description: string;
       carrier: string | null;
       message: string;
-    };
+    } & LabelFill);
 
 const RECIPIENT_PRIORITY: Record<string, number> = {
   responsible: 0,
@@ -329,5 +336,292 @@ export function matchCorrespondenceBarcode(
     description: buildDescription(code, false),
     carrier,
     message: `Não encontrei a unidade ${candidateNumber}. Escolha o destinatário na lista.`,
+  };
+}
+
+const NAME_STOP = new Set(["DA", "DE", "DO", "DAS", "DOS", "E"]);
+const PLACE_STOP = new Set([
+  "CONDOMINIO",
+  "CONDOMINIOS",
+  "EDIFICIO",
+  "BLOCO",
+  "APARTAMENTO",
+  "TORRE",
+  "UNIDADE",
+  "CASA",
+  "REFERENCIA",
+]);
+
+function nameTokens(value: string) {
+  return fold(value)
+    .split(/[^A-Z]+/)
+    .filter((token) => token.length > 2 && !NAME_STOP.has(token));
+}
+
+function placeWords(value: string) {
+  return fold(value)
+    .split(/[^A-Z0-9]+/)
+    .filter((word) => word.length >= 4 && !PLACE_STOP.has(word));
+}
+
+function sharedStem(left: string, right: string) {
+  const size = Math.min(left.length, right.length);
+  if (size >= 6 && left.slice(0, size) === right.slice(0, size)) {
+    return true;
+  }
+
+  return editDistance(left, right) <= (Math.max(left.length, right.length) >= 8 ? 2 : 1);
+}
+
+function editDistance(left: string, right: string) {
+  if (Math.abs(left.length - right.length) > 2) {
+    return 3;
+  }
+
+  const previous = new Array<number>(right.length + 1);
+  const current = new Array<number>(right.length + 1);
+  for (let column = 0; column <= right.length; column += 1) {
+    previous[column] = column;
+  }
+
+  for (let row = 1; row <= left.length; row += 1) {
+    current[0] = row;
+    for (let column = 1; column <= right.length; column += 1) {
+      const cost = left[row - 1] === right[column - 1] ? 0 : 1;
+      current[column] = Math.min(
+        (current[column - 1] ?? 0) + 1,
+        (previous[column] ?? 0) + 1,
+        (previous[column - 1] ?? 0) + cost,
+      );
+    }
+    for (let column = 0; column <= right.length; column += 1) {
+      previous[column] = current[column] ?? 0;
+    }
+  }
+
+  return previous[right.length] ?? 3;
+}
+
+function placesMatch(hint: string, candidate: string) {
+  const hints = placeWords(hint);
+  const candidates = placeWords(candidate);
+  if (hints.length === 0 || candidates.length === 0) {
+    return false;
+  }
+
+  return candidates.every((word) =>
+    hints.some(
+      (hintWord) => hintWord.includes(word) || word.includes(hintWord) || sharedStem(hintWord, word),
+    ),
+  );
+}
+
+function narrowByPlace(units: CorrespondenceBarcodeUnit[], hint: string | null) {
+  if (!hint || units.length <= 1) {
+    return units;
+  }
+
+  const next = units.filter(
+    (unit) =>
+      placesMatch(hint, unit.condominiumName ?? "") ||
+      placesMatch(hint, unit.towerName) ||
+      (unit.block ? placesMatch(hint, unit.block) : false),
+  );
+  return next.length > 0 ? next : units;
+}
+
+function narrowByBlock(units: CorrespondenceBarcodeUnit[], block: string | null) {
+  if (!block || units.length <= 1) {
+    return units;
+  }
+
+  const next = units.filter((unit) => unit.block && sameUnitNumber(unit.block, block));
+  return next.length > 0 ? next : units;
+}
+
+export function recipientForPrintedName(
+  unitId: string,
+  printedName: string,
+  residents: CorrespondenceBarcodeResident[],
+): CorrespondenceBarcodeRecipient {
+  const printedTokens = nameTokens(printedName);
+  const printedSet = new Set(printedTokens);
+  const ranked = residents
+    .filter((resident) => resident.unit_id === unitId)
+    .map((resident) => {
+      const tokens = nameTokens(resident.full_name);
+      const exact = tokens.filter((token) => printedSet.has(token)).length;
+      const fuzzy = tokens.filter(
+        (token) =>
+          !printedSet.has(token) &&
+          token.length >= 4 &&
+          printedTokens.some(
+            (printed) => printed.length >= 4 && editDistance(printed, token) <= 1,
+          ),
+      ).length;
+      const hits = exact + fuzzy;
+      return { resident, hits, coverage: tokens.length > 0 ? hits / tokens.length : 0 };
+    })
+    .filter((item) => item.hits >= 2 && item.coverage >= 0.75)
+    .sort((left, right) => {
+      if (right.hits !== left.hits) {
+        return right.hits - left.hits;
+      }
+      return (
+        (RECIPIENT_PRIORITY[left.resident.type] ?? 9) - (RECIPIENT_PRIORITY[right.resident.type] ?? 9)
+      );
+    });
+
+  if (ranked.length === 0 || (ranked.length > 1 && ranked[0]?.hits === ranked[1]?.hits)) {
+    return { kind: "manual", name: printedName };
+  }
+
+  const best = ranked[0]?.resident;
+  if (best?.profile_id) {
+    return { kind: "resident", id: best.id };
+  }
+
+  return { kind: "manual", name: printedName };
+}
+
+function unitMatchesPrintedName(
+  unitId: string,
+  printedName: string,
+  residents: CorrespondenceBarcodeResident[],
+) {
+  const recipient = recipientForPrintedName(unitId, printedName, residents);
+  return recipient.kind === "resident";
+}
+
+function labelFill(label: ParsedShippingLabel): LabelFill & {
+  description: string;
+  carrier: string | null;
+} {
+  return {
+    description: label.description,
+    carrier: label.carrier,
+    notes: label.notes || null,
+    printedRecipientName: label.recipientName,
+  };
+}
+
+function matchedLabelUnit(
+  unit: CorrespondenceBarcodeUnit,
+  label: ParsedShippingLabel,
+  residents: CorrespondenceBarcodeResident[],
+): CorrespondenceBarcodeMatch {
+  const recipient = label.recipientName
+    ? recipientForPrintedName(unit.id, label.recipientName, residents)
+    : null;
+  const residentName =
+    recipient?.kind === "resident"
+      ? residents.find((resident) => resident.id === recipient.id)?.full_name
+      : recipient?.kind === "manual"
+        ? recipient.name
+        : null;
+
+  return {
+    status: "matched",
+    unit,
+    recipient,
+    ...labelFill(label),
+    message: residentName
+      ? `Destinatário: ${residentName}. Confira e toque em avisar a chegada.`
+      : "Unidade encontrada. Escolha o destinatário e toque em avisar a chegada.",
+  };
+}
+
+function candidatesForLabel(
+  label: ParsedShippingLabel,
+  units: CorrespondenceBarcodeUnit[],
+  residents: CorrespondenceBarcodeResident[],
+) {
+  let pool = units;
+  if (label.unitNumber) {
+    pool = units.filter((unit) => sameUnitNumber(unit.number, label.unitNumber ?? ""));
+  } else if (label.recipientName) {
+    pool = units.filter((unit) =>
+      unitMatchesPrintedName(unit.id, label.recipientName ?? "", residents),
+    );
+  } else {
+    return [];
+  }
+
+  if (pool.length === 0) {
+    return [];
+  }
+
+  pool = narrowByPlace(pool, label.buildingName);
+  pool = narrowByBlock(pool, label.block);
+  pool = narrowByPlace(pool, label.reference);
+
+  if (pool.length > 1 && label.recipientName) {
+    const named = pool.filter((unit) =>
+      unitMatchesPrintedName(unit.id, label.recipientName ?? "", residents),
+    );
+    if (named.length === 1) {
+      return named;
+    }
+  }
+
+  return pool;
+}
+
+function labelHasSignal(label: ParsedShippingLabel) {
+  return Boolean(
+    label.recipientName ||
+      label.unitNumber ||
+      label.trackingCode ||
+      label.invoiceNumber ||
+      label.senderName ||
+      label.carrierBrand,
+  );
+}
+
+export function matchCorrespondenceFromLabel(
+  label: ParsedShippingLabel,
+  units: CorrespondenceBarcodeUnit[],
+  residents: CorrespondenceBarcodeResident[],
+  forcedUnit?: CorrespondenceBarcodeUnit,
+): CorrespondenceBarcodeMatch {
+  const fill = labelFill(label);
+
+  if (!labelHasSignal(label)) {
+    return {
+      status: "unmatched",
+      ...fill,
+      message:
+        "Não consegui ler a etiqueta. Tente uma foto mais próxima, com a etiqueta reta e com luz.",
+    };
+  }
+
+  if (forcedUnit) {
+    return matchedLabelUnit(forcedUnit, label, residents);
+  }
+
+  const candidates = candidatesForLabel(label, units, residents);
+  if (candidates.length === 1 && candidates[0]) {
+    return matchedLabelUnit(candidates[0], label, residents);
+  }
+
+  if (candidates.length > 1 && candidates.length <= 12) {
+    return {
+      status: "ambiguous",
+      units: candidates,
+      ...fill,
+      message: label.unitNumber
+        ? `A etiqueta indica a unidade ${label.unitNumber} em mais de um condomínio. Toque na unidade certa.`
+        : "Encontrei mais de uma unidade possível. Toque na unidade certa.",
+    };
+  }
+
+  const who = label.recipientName ? ` Destinatário: ${label.recipientName}.` : "";
+  const where = label.unitNumber
+    ? ` Não encontrei a unidade ${label.unitNumber}.`
+    : " Não encontrei o apartamento na etiqueta.";
+  return {
+    status: "unmatched",
+    ...fill,
+    message: `Li a etiqueta.${where}${who} Escolha a unidade para avisar.`,
   };
 }

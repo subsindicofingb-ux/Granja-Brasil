@@ -6,10 +6,14 @@ import { useActionState } from "react";
 import { createCorrespondenceNoticeAction } from "@/lib/actions/correspondence";
 import {
   matchCorrespondenceBarcode,
+  matchCorrespondenceFromLabel,
   matchCorrespondenceUnit,
+  recipientForPrintedName,
   type CorrespondenceBarcodeMatch,
   type CorrespondenceBarcodeUnit,
 } from "@/lib/correspondence/barcode-match";
+import { parseShippingLabel, type ParsedShippingLabel } from "@/lib/correspondence/label-parse";
+import type { CorrespondenceLabelReading } from "@/components/doorman/correspondence-barcode-scanner";
 import { formatCondominiumDisplayName } from "@/lib/condominiums/display";
 import { formatUnitOptionLabel, formatUnitWithTower } from "@/lib/residents/labels";
 import type { UnitWithTower } from "@/lib/services/units";
@@ -57,12 +61,18 @@ export function CorrespondenceForm({
   const [manualRecipientName, setManualRecipientName] = useState("");
   const [description, setDescription] = useState("");
   const [carrier, setCarrier] = useState("");
+  const [notes, setNotes] = useState("");
   const [scanFeedback, setScanFeedback] = useState<Pick<
     CorrespondenceBarcodeMatch,
     "status" | "message"
   > | null>(null);
   const [ambiguousUnits, setAmbiguousUnits] = useState<CorrespondenceBarcodeUnit[]>([]);
   const lastCodeRef = useRef("");
+  const pendingLabelRef = useRef<ParsedShippingLabel | null>(null);
+  const pendingRecipientRef = useRef<string | null>(null);
+  const autoDescriptionRef = useRef("");
+  const autoCarrierRef = useRef("");
+  const autoNotesRef = useRef("");
   const submitRef = useRef<HTMLDivElement>(null);
 
   const filteredUnits = useMemo(() => {
@@ -116,33 +126,83 @@ export function CorrespondenceForm({
           ? recipient.name
           : null;
 
+    const detail = match.description ? ` ${match.description}.` : "";
     return recipientName
-      ? `Destinatário: ${recipientName} · ${unitLabel}. Confira e toque em avisar a chegada.`
+      ? `${recipientName} · ${unitLabel}.${detail} Confira e toque em avisar a chegada.`
       : `Unidade ${unitLabel} encontrada. Escolha o destinatário e toque em avisar a chegada.`;
   }
 
-  function applyBarcodeMatch(match: CorrespondenceBarcodeMatch) {
-    if (match.description) {
-      setDescription((current) => {
-        if (
-          match.status !== "unmatched" &&
-          match.description === "Encomenda" &&
-          current.trim() &&
-          current !== "Encomenda"
-        ) {
-          return current;
-        }
-
-        return match.description;
-      });
+  function fillAutoField(
+    current: string,
+    previous: { current: string },
+    next: string,
+    replaceEmptyOnly: boolean,
+  ) {
+    if (!next && replaceEmptyOnly) {
+      return current;
     }
-    if (match.carrier) {
-      setCarrier(match.carrier);
+    if (!current.trim() || current === previous.current) {
+      previous.current = next;
+      return next;
+    }
+    return current;
+  }
+
+  function applyPrintedRecipient(unitId: string, printedName: string) {
+    const recipient = recipientForPrintedName(unitId, printedName, unitResidents);
+    if (recipient.kind === "resident") {
+      setRecipientSelection(recipient.id);
+      setManualRecipientName("");
+      return;
+    }
+
+    setRecipientSelection(CORRESPONDENCE_RECIPIENT_OTHER);
+    setManualRecipientName(recipient.name);
+  }
+
+  function applyBarcodeMatch(match: CorrespondenceBarcodeMatch, source: "barcode" | "label" = "barcode") {
+    pendingRecipientRef.current = source === "label" ? (match.printedRecipientName ?? null) : null;
+    if (source === "barcode") {
+      pendingLabelRef.current = null;
+    }
+
+    if (source === "label") {
+      setDescription((current) =>
+        fillAutoField(current, autoDescriptionRef, match.description, true),
+      );
+      setCarrier((current) => fillAutoField(current, autoCarrierRef, match.carrier ?? "", false));
+      setNotes((current) => fillAutoField(current, autoNotesRef, match.notes ?? "", false));
+    } else {
+      if (match.description) {
+        setDescription((current) => {
+          if (
+            match.status !== "unmatched" &&
+            match.description === "Encomenda" &&
+            current.trim() &&
+            current !== "Encomenda" &&
+            current !== autoDescriptionRef.current
+          ) {
+            return current;
+          }
+
+          autoDescriptionRef.current = match.description;
+          return match.description;
+        });
+      }
+      if (match.carrier) {
+        autoCarrierRef.current = match.carrier;
+        setCarrier(match.carrier);
+      }
     }
     setScanFeedback({ status: match.status, message: feedbackMessage(match) });
 
     if (match.status === "unmatched") {
       setAmbiguousUnits([]);
+      if (source === "label") {
+        requestAnimationFrame(() => {
+          submitRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+      }
       return;
     }
 
@@ -178,7 +238,19 @@ export function CorrespondenceForm({
     applyBarcodeMatch(matchCorrespondenceBarcode(code, barcodeUnits, unitResidents));
   }
 
+  function handleLabel(reading: CorrespondenceLabelReading) {
+    const label = parseShippingLabel(reading.text, reading.codes);
+    pendingLabelRef.current = label;
+    applyBarcodeMatch(matchCorrespondenceFromLabel(label, barcodeUnits, unitResidents), "label");
+  }
+
   function chooseAmbiguousUnit(unit: CorrespondenceBarcodeUnit) {
+    const label = pendingLabelRef.current;
+    if (label) {
+      applyBarcodeMatch(matchCorrespondenceFromLabel(label, barcodeUnits, unitResidents, unit), "label");
+      return;
+    }
+
     applyBarcodeMatch(matchCorrespondenceUnit(unit, unitResidents, lastCodeRef.current));
   }
 
@@ -191,7 +263,7 @@ export function CorrespondenceForm({
 
       <FormAlert error={state.error} success={state.success} />
 
-      <CorrespondenceBarcodeScanner onCode={handleBarcode} />
+      <CorrespondenceBarcodeScanner onCode={handleBarcode} onLabel={handleLabel} />
 
       {scanFeedback && (
         <p
@@ -264,7 +336,13 @@ export function CorrespondenceForm({
           name="unit_id"
           value={selectedUnitId}
           onChange={(event) => {
-            setSelectedUnitId(event.target.value);
+            const unitId = event.target.value;
+            setSelectedUnitId(unitId);
+            const printedName = pendingRecipientRef.current;
+            if (unitId && printedName) {
+              applyPrintedRecipient(unitId, printedName);
+              return;
+            }
             setRecipientSelection("");
             setManualRecipientName("");
           }}
@@ -366,7 +444,9 @@ export function CorrespondenceForm({
         <textarea
           id="notes"
           name="notes"
-          rows={3}
+          rows={5}
+          value={notes}
+          onChange={(event) => setNotes(event.target.value)}
           className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-sm"
         />
       </div>
