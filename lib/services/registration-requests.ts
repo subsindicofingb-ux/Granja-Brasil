@@ -1036,6 +1036,22 @@ export type OrphanSignupAccount = {
   createdAt: string;
 };
 
+/** Nome exibido no Authentication do Supabase: metadata da conta, não a tabela profiles. */
+export function readAuthSignupName(
+  metadata: { full_name?: unknown; name?: unknown } | null | undefined,
+  fallback = "",
+): string {
+  const candidates = [metadata?.full_name, metadata?.name];
+
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+
+  return fallback.trim();
+}
+
 function logRegistrationQueryFailure(context: string, error: string): void {
   console.error(`[registration-requests:${context}] ${error}`);
 }
@@ -1149,7 +1165,7 @@ export async function listRecentSignupsWithoutRequest(): Promise<
 
       accounts.push({
         profileId: profile.id,
-        fullName: profile.full_name,
+        fullName: readAuthSignupName(data.user?.user_metadata, profile.full_name),
         email: data.user?.email ?? "",
         createdAt: profile.created_at,
       });

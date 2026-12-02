@@ -18,6 +18,7 @@ import {
 import { parseAccessDeviceIdsFromFormData } from "@/lib/access-devices/form";
 import {
   approveRegistrationRequest,
+  readAuthSignupName,
   rejectRegistrationRequest,
 } from "@/lib/services/registration-requests";
 import {
@@ -200,13 +201,16 @@ export async function releaseOrphanSignupAction(
   ]);
   const email = userResult.user?.email?.trim().toLowerCase() ?? "";
   const fullName =
-    profile?.full_name?.trim() ||
-    userResult.user?.user_metadata?.full_name?.toString().trim() ||
+    readAuthSignupName(userResult.user?.user_metadata, profile?.full_name ?? "") ||
     email.split("@")[0] ||
     "Usuário";
 
   if (userError || !email) {
     return { error: "Não foi possível localizar o e-mail desta conta." };
+  }
+
+  if (fullName && profile?.full_name?.trim() !== fullName) {
+    await admin.from("profiles").update({ full_name: fullName }).eq("id", profileId);
   }
 
   if (!isEmailConfigured()) {
