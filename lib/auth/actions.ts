@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import type { Role } from "@/lib/constants";
 import { REGISTRATION_PROFILE_TYPES, ROLES } from "@/lib/constants";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/services/registration-requests";
 import { isEmailConfigured } from "@/lib/email/send-email";
 import { sendPasswordResetEmail } from "@/lib/email/password-reset";
+import { sendFirstAppLoginNotification } from "@/lib/email/registration-notifications";
 import { sendSignupConfirmationEmail } from "@/lib/email/signup-confirmation";
 import { registrationPreQualificationSchema } from "@/lib/validations/registration.schema";
 import type { RegistrationProfileType } from "@/lib/constants";
@@ -172,6 +174,14 @@ export async function signInAction(
     return { error: "Não foi possível conectar ao Supabase. Verifique as variáveis de ambiente." };
   }
 
+  let isFirstAppLogin = false;
+  try {
+    const existingUser = await findAuthUserByEmail(createAdminClient(), email);
+    isFirstAppLogin = Boolean(existingUser && !existingUser.last_sign_in_at);
+  } catch {
+    isFirstAppLogin = false;
+  }
+
   try {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
@@ -182,6 +192,17 @@ export async function signInAction(
     if (data.user) {
       await ensureProfile(data.user);
       await cleanupOrphanResidentMemberships(data.user.id);
+
+      if (isFirstAppLogin) {
+        const profileId = data.user.id;
+        after(async () => {
+          try {
+            await sendFirstAppLoginNotification(profileId);
+          } catch (notificationError) {
+            console.error("[email:first-login]", notificationError);
+          }
+        });
+      }
     }
 
     await clearPendingPasswordReset();

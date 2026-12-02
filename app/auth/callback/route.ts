@@ -1,5 +1,7 @@
-import type { EmailOtpType } from "@supabase/supabase-js";
+import type { EmailOtpType, User } from "@supabase/supabase-js";
+import { after } from "next/server";
 import { NextResponse } from "next/server";
+import { sendFirstAppLoginNotification } from "@/lib/email/registration-notifications";
 import { ensureProfile } from "@/lib/auth/session";
 import { resolveSafeAppRedirect } from "@/lib/auth/condo-access-guard";
 import { buildTabSessionRedirect } from "@/lib/auth/session-tab";
@@ -35,10 +37,25 @@ function redirectWithOptionalPasswordReset(
   return response;
 }
 
+function isFirstAuthSession(user: User): boolean {
+  if (user.user_metadata?.first_app_login_notified_at) {
+    return false;
+  }
+
+  const createdAt = Date.parse(user.created_at);
+  const signedAt = user.last_sign_in_at ? Date.parse(user.last_sign_in_at) : createdAt;
+  if (!Number.isFinite(createdAt) || !Number.isFinite(signedAt)) {
+    return false;
+  }
+
+  return Math.abs(signedAt - createdAt) < 15 * 60 * 1000;
+}
+
 async function finalizeAuthRedirect(
   requestUrl: URL,
   supabase: Awaited<ReturnType<typeof createClient>>,
   next: string,
+  authType: string | null,
 ) {
   const {
     data: { user },
@@ -50,6 +67,17 @@ async function finalizeAuthRedirect(
       await cleanupOrphanResidentMemberships(user.id);
     } catch {
       // Sessão já foi criada; profile pode ser garantido depois.
+    }
+
+    if (authType !== "recovery" && isFirstAuthSession(user)) {
+      const profileId = user.id;
+      after(async () => {
+        try {
+          await sendFirstAppLoginNotification(profileId);
+        } catch (notificationError) {
+          console.error("[email:first-login]", notificationError);
+        }
+      });
     }
   }
 
@@ -84,7 +112,7 @@ export async function GET(request: Request) {
       );
     }
 
-    return finalizeAuthRedirect(requestUrl, supabase, next);
+    return finalizeAuthRedirect(requestUrl, supabase, next, type);
   }
 
   if (!code) {
@@ -93,7 +121,7 @@ export async function GET(request: Request) {
     } = await supabase.auth.getUser();
 
     if (user) {
-      return finalizeAuthRedirect(requestUrl, supabase, next);
+      return finalizeAuthRedirect(requestUrl, supabase, next, type);
     }
 
     const oauthError = requestUrl.searchParams.get("error");
@@ -112,5 +140,5 @@ export async function GET(request: Request) {
     );
   }
 
-  return finalizeAuthRedirect(requestUrl, supabase, next);
+  return finalizeAuthRedirect(requestUrl, supabase, next, type);
 }

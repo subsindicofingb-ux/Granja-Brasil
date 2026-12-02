@@ -6,9 +6,14 @@ import {
   getCondominiumsInDoormanBlock,
   getDoormanBlockForCondominium,
 } from "@/lib/condominiums/doorman-blocks";
-import { isGeneralCondominium } from "@/lib/condominiums/display";
-import { getGranjaCondoSlug, REGISTRATION_PROFILE_TYPES } from "@/lib/constants";
-import { getRegistrationProfileTypeLabel } from "@/lib/registrations/labels";
+import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
+import { getGranjaCondoSlug, REGISTRATION_PROFILE_TYPES, type Role } from "@/lib/constants";
+import { getMemberRoleLabel } from "@/lib/auth/member-roles";
+import { readAuthSignupName } from "@/lib/services/registration-requests";
+import {
+  getRegistrationProfileTypeLabel,
+  REGISTRATION_REQUEST_STATUS_LABELS,
+} from "@/lib/registrations/labels";
 import type { CondominiumRecord } from "@/lib/services/condominiums-admin";
 import type { RegistrationRequestNotificationEvent } from "@/lib/registrations/types";
 import type { ResidentType } from "@/types";
@@ -456,4 +461,192 @@ export async function sendRegistrationApprovedNotification(
   });
 
   return result.ok;
+}
+
+const FIRST_APP_LOGIN_FLAG = "first_app_login_notified_at";
+
+function readJoinedCondominium(
+  value: { name: string; slug: string } | { name: string; slug: string }[] | null,
+): { name: string; slug: string } | null {
+  if (!value) {
+    return null;
+  }
+
+  return Array.isArray(value) ? (value[0] ?? null) : value;
+}
+
+/** Avisa a Granja uma única vez, quando a conta entra no app pela primeira vez. */
+export async function sendFirstAppLoginNotification(profileId: string): Promise<boolean> {
+  if (!isEmailConfigured()) {
+    logRegistrationEmailFailure("first-login", "E-mail não configurado (RESEND_API_KEY).");
+    return false;
+  }
+
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin.auth.admin.getUserById(profileId);
+
+    if (error || !data.user?.email) {
+      logRegistrationEmailFailure("first-login", error?.message ?? `Usuário ${profileId} sem e-mail.`);
+      return false;
+    }
+
+    const user = data.user;
+    const accountEmail = user.email?.trim().toLowerCase();
+    if (!accountEmail) {
+      logRegistrationEmailFailure("first-login", `Usuário ${profileId} sem e-mail.`);
+      return false;
+    }
+    const metadata = user.user_metadata ?? {};
+    if (metadata[FIRST_APP_LOGIN_FLAG]) {
+      return false;
+    }
+
+    const { data: superAdminRows } = await admin
+      .from("memberships")
+      .select("id")
+      .eq("profile_id", profileId)
+      .eq("role", "super_admin")
+      .limit(1);
+
+    const stamp = new Date().toISOString();
+    const { error: markError } = await admin.auth.admin.updateUserById(profileId, {
+      user_metadata: {
+        ...metadata,
+        [FIRST_APP_LOGIN_FLAG]: superAdminRows?.length ? stamp : stamp,
+      },
+    });
+
+    if (markError) {
+      logRegistrationEmailFailure("first-login", markError.message);
+      return false;
+    }
+
+    if (superAdminRows?.length) {
+      return false;
+    }
+
+    const refreshed = await admin.auth.admin.getUserById(profileId);
+    if (refreshed.data.user?.user_metadata?.[FIRST_APP_LOGIN_FLAG] !== stamp) {
+      return false;
+    }
+
+    const [{ data: profile }, { data: membershipRows }, { data: requestRows }] = await Promise.all([
+      admin.from("profiles").select("full_name").eq("id", profileId).maybeSingle(),
+      admin
+        .from("memberships")
+        .select("role, condominium:condominiums(name, slug)")
+        .eq("profile_id", profileId),
+      admin
+        .from("registration_requests")
+        .select("status, profile_type, condominium:condominiums(name, slug)")
+        .eq("profile_id", profileId)
+        .order("created_at", { ascending: false })
+        .limit(5),
+    ]);
+
+    const fullName =
+      profile?.full_name?.trim() ||
+      readAuthSignupName(metadata, "") ||
+      accountEmail.split("@")[0] ||
+      "Usuário";
+
+    const membershipLines = (membershipRows ?? [])
+      .map((row) => {
+        const condominium = readJoinedCondominium(
+          row.condominium as { name: string; slug: string } | { name: string; slug: string }[] | null,
+        );
+        if (!condominium) {
+          return null;
+        }
+
+        const name = formatCondominiumDisplayName(condominium.name, condominium.slug);
+        return `${name} — ${getMemberRoleLabel(row.role as Role)}`;
+      })
+      .filter((line): line is string => Boolean(line));
+
+    const requestLines = (requestRows ?? [])
+      .map((row) => {
+        const condominium = readJoinedCondominium(
+          row.condominium as { name: string; slug: string } | { name: string; slug: string }[] | null,
+        );
+        const condoName = condominium
+          ? formatCondominiumDisplayName(condominium.name, condominium.slug)
+          : "Condomínio";
+        const statusLabel =
+          REGISTRATION_REQUEST_STATUS_LABELS[
+            row.status as keyof typeof REGISTRATION_REQUEST_STATUS_LABELS
+          ] ?? row.status;
+
+        return `${condoName} — ${getRegistrationProfileTypeLabel(row.profile_type)} — ${statusLabel}`;
+      });
+
+    const accessSummary =
+      membershipLines.length > 0
+        ? membershipLines.map((line) => `- ${line}`).join("\n")
+        : "Ainda sem vínculo com condomínio.";
+    const requestSummary =
+      requestLines.length > 0
+        ? requestLines.map((line) => `- ${line}`).join("\n")
+        : "Nenhuma solicitação de cadastro encontrada.";
+
+    const text = [
+      "Olá,",
+      "",
+      `${fullName} entrou no Granja Brasil pela primeira vez.`,
+      "",
+      `E-mail: ${accountEmail}`,
+      "",
+      "Condomínios:",
+      accessSummary,
+      "",
+      "Cadastros:",
+      requestSummary,
+      "",
+      "Acompanhe os novos acessos nas solicitações de cadastro.",
+    ].join("\n");
+
+    const subject = `Primeiro acesso — ${fullName}`;
+    const link = `${getSiteUrl()}/app/${getGranjaCondoSlug()}/settings/registration-requests`;
+    const recipients = (await getGranjaReleaseEmails()).filter(
+      (email) => email.toLowerCase() !== accountEmail,
+    );
+
+    if (recipients.length === 0) {
+      logRegistrationEmailFailure("first-login", `Nenhum super admin para o primeiro acesso de ${accountEmail}.`);
+      return false;
+    }
+
+    let sent = false;
+
+    for (const email of recipients) {
+      const result = await sendEmail({
+        to: [email],
+        subject,
+        text,
+        html: buildEmailLayout({
+          preview: subject,
+          title: "Primeiro acesso",
+          bodyHtml: textToHtmlParagraphs(text),
+          actionLabel: "Ver cadastros",
+          actionUrl: link,
+        }),
+        tags: [{ name: "category", value: "first-app-login" }],
+      });
+
+      if (!result.ok) {
+        logRegistrationEmailFailure("first-login", `${email}: ${result.error}`);
+      }
+
+      sent = sent || result.ok;
+    }
+
+    return sent;
+  } catch (error) {
+    logRegistrationEmailFailure(
+      "first-login",
+      error instanceof Error ? error.message : "Falha ao avisar o primeiro acesso.",
+    );
+    return false;
+  }
 }
