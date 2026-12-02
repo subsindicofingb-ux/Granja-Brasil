@@ -38,7 +38,9 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
       });
   const requestsResult = isGlobalView
     ? await listAllPendingRegistrationRequests()
-    : await listRegistrationRequestsForCondominiums(scopeCondominiumIds, "pending");
+    : await listRegistrationRequestsForCondominiums(scopeCondominiumIds, "pending", {
+        excludeSyndicRelease: true,
+      });
 
   const requests = requestsResult.ok ? (requestsResult.data ?? []) : [];
   const assignableRoles = getAssignableMemberRoles(access.role);
@@ -74,7 +76,7 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
         title="Solicitações de cadastro"
         description={
           isGlobalView
-            ? "Novos moradores de todos os condomínios aguardando liberação da administração geral."
+            ? "Cadastros de todos os condomínios aguardando liberação da administração geral, inclusive síndicos."
             : scopeCondominiumIds.length > 1
               ? "Pré-cadastros pendentes dos condomínios deste bloco aguardando aprovação do síndico."
               : "Novos moradores que se cadastraram e aguardam aprovação do síndico."

@@ -7,7 +7,8 @@ import {
   getDoormanBlockForCondominium,
 } from "@/lib/condominiums/doorman-blocks";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
-import { REGISTRATION_PROFILE_TYPES } from "@/lib/constants";
+import { getGranjaCondoSlug, REGISTRATION_PROFILE_TYPES } from "@/lib/constants";
+import { getRegistrationProfileTypeLabel } from "@/lib/registrations/labels";
 import type { CondominiumRecord } from "@/lib/services/condominiums-admin";
 import type { RegistrationRequestNotificationEvent } from "@/lib/registrations/types";
 import type { ResidentType } from "@/types";
@@ -18,6 +19,14 @@ const CONDO_EMPLOYEE_NOTIFICATION_ROLES = ["syndic", "sub_syndic"] as const;
 
 function getSiteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+}
+
+function logRegistrationEmailFailure(context: string, error: string): void {
+  console.error(`[email:registration:${context}] ${error}`);
+}
+
+function isSyndicReleaseRequest(profileType: string): boolean {
+  return profileType === REGISTRATION_PROFILE_TYPES.SYNDIC;
 }
 
 async function getCondominiumSlug(condominiumId: string): Promise<string | null> {
@@ -65,7 +74,94 @@ async function getNotificationEmailsForRoles(
     }
 
     return [...new Set(emails)];
-  } catch {
+  } catch (error) {
+    logRegistrationEmailFailure(
+      "recipients",
+      error instanceof Error ? error.message : "Falha ao buscar destinatários do condomínio.",
+    );
+    return [];
+  }
+}
+
+/** Super admin em qualquer condomínio + admin da Granja. Só eles liberam síndico. */
+async function getGranjaReleaseEmails(): Promise<string[]> {
+  try {
+    const admin = createAdminClient();
+    const { data: condominiums, error: condominiumsError } = await admin
+      .from("condominiums")
+      .select("id, slug");
+
+    if (condominiumsError) {
+      logRegistrationEmailFailure("granja-recipients", condominiumsError.message);
+    }
+
+    const granjaSlug = getGranjaCondoSlug();
+    const granjaIds = (condominiums ?? [])
+      .filter((condo) => isGeneralCondominium(condo.slug) || condo.slug === granjaSlug)
+      .map((condo) => condo.id);
+
+    const { data: superMemberships, error: superError } = await admin
+      .from("memberships")
+      .select("profile_id")
+      .eq("role", "super_admin");
+
+    if (superError) {
+      logRegistrationEmailFailure("granja-recipients", superError.message);
+    }
+
+    let granjaProfileIds: string[] = [];
+    if (granjaIds.length > 0) {
+      const { data: granjaMemberships, error: granjaError } = await admin
+        .from("memberships")
+        .select("profile_id")
+        .in("condominium_id", granjaIds)
+        .in("role", ["admin", "super_admin"]);
+
+      if (granjaError) {
+        logRegistrationEmailFailure("granja-recipients", granjaError.message);
+      }
+
+      granjaProfileIds = (granjaMemberships ?? []).map((row) => row.profile_id);
+    }
+
+    const profileIds = [
+      ...(superMemberships ?? []).map((row) => row.profile_id),
+      ...granjaProfileIds,
+    ];
+
+    return getEmailsForProfileIds(profileIds);
+  } catch (error) {
+    logRegistrationEmailFailure(
+      "granja-recipients",
+      error instanceof Error ? error.message : "Falha ao buscar destinatários da Granja.",
+    );
+    return [];
+  }
+}
+
+async function getEmailsForProfileIds(profileIds: string[]): Promise<string[]> {
+  const uniqueIds = [...new Set(profileIds.filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+
+  try {
+    const admin = createAdminClient();
+    const emails: string[] = [];
+
+    for (const profileId of uniqueIds) {
+      const { data, error } = await admin.auth.admin.getUserById(profileId);
+      if (!error && data.user?.email) {
+        emails.push(data.user.email);
+      }
+    }
+
+    return [...new Set(emails)];
+  } catch (error) {
+    logRegistrationEmailFailure(
+      "recipients",
+      error instanceof Error ? error.message : "Falha ao buscar e-mails da Granja.",
+    );
     return [];
   }
 }
@@ -73,6 +169,10 @@ async function getNotificationEmailsForRoles(
 async function getRegistrationNotificationEmails(
   event: RegistrationRequestNotificationEvent,
 ): Promise<string[]> {
+  if (isSyndicReleaseRequest(event.profileType)) {
+    return getGranjaReleaseEmails();
+  }
+
   try {
     const admin = createAdminClient();
 
@@ -83,7 +183,12 @@ async function getRegistrationNotificationEmails(
       .maybeSingle();
 
     if (condominiumError || !condominium) {
-      return [];
+      logRegistrationEmailFailure(
+        "recipients",
+        condominiumError?.message ??
+          `Condomínio ${event.condominiumId} não encontrado para a inscrição de ${event.email}.`,
+      );
+      return getGranjaReleaseEmails();
     }
 
     const isGranja = isGeneralCondominium(condominium.slug);
@@ -115,19 +220,32 @@ async function getRegistrationNotificationEmails(
       }
 
       const { data: allCondos } = await admin.from("condominiums").select("id");
-      return getNotificationEmailsForRoles(
+      const granjaEmails = await getNotificationEmailsForRoles(
         (allCondos ?? []).map((row) => row.id),
         GRANJA_STAFF_NOTIFICATION_ROLES,
       );
+      return granjaEmails.length > 0 ? granjaEmails : getGranjaReleaseEmails();
     }
 
-    if (isEmployeeSignup) {
-      return getNotificationEmailsForRoles(condominiumIds, CONDO_EMPLOYEE_NOTIFICATION_ROLES);
+    const emails = isEmployeeSignup
+      ? await getNotificationEmailsForRoles(condominiumIds, CONDO_EMPLOYEE_NOTIFICATION_ROLES)
+      : await getNotificationEmailsForRoles(condominiumIds, SYNDIC_NOTIFICATION_ROLES);
+
+    if (emails.length > 0) {
+      return emails;
     }
 
-    return getNotificationEmailsForRoles(condominiumIds, SYNDIC_NOTIFICATION_ROLES);
-  } catch {
-    return [];
+    logRegistrationEmailFailure(
+      "recipients",
+      `Nenhum síndico/admin em ${event.condominiumName} para a inscrição de ${event.email}. Encaminhando à Granja.`,
+    );
+    return getGranjaReleaseEmails();
+  } catch (error) {
+    logRegistrationEmailFailure(
+      "recipients",
+      error instanceof Error ? error.message : "Falha ao definir destinatários da inscrição.",
+    );
+    return getGranjaReleaseEmails();
   }
 }
 
@@ -137,10 +255,31 @@ function buildRegistrationEmailBody(input: {
 }): { subject: string; text: string } {
   const { event } = input;
   const residentTypeLabel = getResidentTypeLabel(event.residentType as ResidentType);
+  const profileLabel = getRegistrationProfileTypeLabel(event.profileType);
   const accessLine =
     event.accessDeviceNames && event.accessDeviceNames.length > 0
       ? `Locais de acesso: ${event.accessDeviceNames.join(", ")}`
       : null;
+
+  if (isSyndicReleaseRequest(event.profileType)) {
+    const text = [
+      `Olá,`,
+      ``,
+      `Há uma nova inscrição de síndico aguardando liberação da administração no ${event.condominiumName}.`,
+      ``,
+      `Nome: ${event.fullName}`,
+      `E-mail: ${event.email}`,
+      `Perfil: ${profileLabel}`,
+      ``,
+      `Somente a administração da Granja pode liberar este cadastro.`,
+      `Acesse o link abaixo para aprovar ou recusar.`,
+    ].join("\n");
+
+    return {
+      subject: `Nova inscrição de síndico — ${event.condominiumName}`,
+      text,
+    };
+  }
 
   if (event.source === "doorman") {
     const text = [
@@ -200,19 +339,26 @@ export async function sendRegistrationRequestNotification(
   event: RegistrationRequestNotificationEvent,
 ): Promise<boolean> {
   if (!isEmailConfigured()) {
+    logRegistrationEmailFailure("config", "E-mail não configurado (RESEND_API_KEY).");
     return false;
   }
 
   const emails = await getRegistrationNotificationEmails(event);
   if (emails.length === 0) {
+    logRegistrationEmailFailure(
+      "recipients",
+      `Nenhum destinatário para a inscrição de ${event.email} (${event.profileType}) em ${event.condominiumName}.`,
+    );
     return false;
   }
 
   const condoSlug = await getCondominiumSlug(event.condominiumId);
-  const link = condoSlug
-    ? `${getSiteUrl()}/app/${condoSlug}/settings/registration-requests`
+  const linkSlug = condoSlug ?? (isSyndicReleaseRequest(event.profileType) ? getGranjaCondoSlug() : null);
+  const link = linkSlug
+    ? `${getSiteUrl()}/app/${linkSlug}/settings/registration-requests`
     : getSiteUrl();
   const { subject, text } = buildRegistrationEmailBody({ event, link });
+  const syndicRelease = isSyndicReleaseRequest(event.profileType);
 
   let sent = false;
 
@@ -223,13 +369,25 @@ export async function sendRegistrationRequestNotification(
       text,
       html: buildEmailLayout({
         preview: subject,
-        title: event.source === "doorman" ? "Cadastro pela portaria" : "Nova solicitação de cadastro",
+        title: syndicRelease
+          ? "Nova inscrição de síndico"
+          : event.source === "doorman"
+            ? "Cadastro pela portaria"
+            : "Nova solicitação de cadastro",
         bodyHtml: textToHtmlParagraphs(text),
-        actionLabel: event.fulfilledImmediately ? "Abrir painel" : "Ver solicitações",
+        actionLabel: syndicRelease
+          ? "Liberar cadastro"
+          : event.fulfilledImmediately
+            ? "Abrir painel"
+            : "Ver solicitações",
         actionUrl: link,
       }),
-      tags: [{ name: "category", value: "registration-request" }],
+      tags: [{ name: "category", value: syndicRelease ? "syndic-registration" : "registration-request" }],
     });
+
+    if (!result.ok) {
+      logRegistrationEmailFailure("send", `${email}: ${result.error}`);
+    }
 
     sent = sent || result.ok;
   }

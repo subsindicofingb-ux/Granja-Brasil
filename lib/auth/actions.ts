@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Role } from "@/lib/constants";
-import { ROLES } from "@/lib/constants";
+import { REGISTRATION_PROFILE_TYPES, ROLES } from "@/lib/constants";
 import { clearActiveCondoSlug } from "@/lib/auth/active-condo";
 import { clearPendingPasswordReset, setPendingPasswordReset } from "@/lib/auth/password-reset";
 import { requireCondoAccess } from "@/lib/auth/access";
@@ -32,6 +32,7 @@ import { sendSignupConfirmationEmail } from "@/lib/email/signup-confirmation";
 import { registrationPreQualificationSchema } from "@/lib/validations/registration.schema";
 import type { RegistrationProfileType } from "@/lib/constants";
 import { formatRegistrationUnitLabel, requiresRegistrationUnit } from "@/lib/registrations/profile-type";
+import type { RegistrationRequestRecord } from "@/lib/registrations/types";
 import { uploadCondoImage } from "@/lib/storage/upload-image";
 import { assertUniqueRegistrationContactInUnit } from "@/lib/residents/contact-uniqueness";
 import {
@@ -657,29 +658,74 @@ export async function signUpAction(
       userAgent: clientMetadata.userAgent,
     });
 
-    if (!acceptanceResult.ok) {
-      return { error: acceptanceResult.error };
+    const profileType = preQualification.data.profile_type as RegistrationProfileType;
+    const createdRequest = requestResult.ok ? requestResult.data : null;
+    let requestForNotify: Pick<
+      RegistrationRequestRecord,
+      "id" | "profile_type" | "unit_number" | "unit_kind" | "resident_type"
+    > | null = createdRequest
+      ? {
+          id: createdRequest.id,
+          profile_type: createdRequest.profile_type,
+          unit_number: createdRequest.unit_number,
+          unit_kind: createdRequest.unit_kind,
+          resident_type: createdRequest.resident_type,
+        }
+      : null;
+
+    if (
+      !requestForNotify &&
+      pendingAlreadyExists &&
+      profileType === REGISTRATION_PROFILE_TYPES.SYNDIC
+    ) {
+      const { data: pendingRow } = await admin
+        .from("registration_requests")
+        .select("id, resident_type, unit_number, unit_kind")
+        .eq("condominium_id", preQualification.data.condominium_id)
+        .eq("email", email)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (pendingRow) {
+        requestForNotify = {
+          id: pendingRow.id,
+          profile_type: profileType,
+          unit_number: pendingRow.unit_number,
+          unit_kind: pendingRow.unit_kind,
+          resident_type: pendingRow.resident_type,
+        };
+      }
     }
 
-    if (selectedCondo && requestResult.ok && requestResult.data) {
+    if (requestForNotify) {
       const unitLabel = formatRegistrationUnitLabel({
-        profileType: requestResult.data.profile_type,
-        unitNumber: requestResult.data.unit_number,
-        unitKind: requestResult.data.unit_kind,
-        condominiumSlug: selectedCondo.slug,
+        profileType: requestForNotify.profile_type,
+        unitNumber: requestForNotify.unit_number,
+        unitKind: requestForNotify.unit_kind,
+        condominiumSlug: selectedCondo?.slug,
       });
 
-      await notifyNewRegistrationRequest({
-        requestId: requestResult.data.id,
-        condominiumId: selectedCondo.id,
-        condominiumName: selectedCondo.name,
-        fullName,
-        email,
-        unitLabel,
-        profileType: preQualification.data.profile_type as RegistrationProfileType,
-        residentType: requestResult.data.resident_type,
-        source: "signup",
-      });
+      try {
+        await notifyNewRegistrationRequest({
+          requestId: requestForNotify.id,
+          condominiumId: preQualification.data.condominium_id,
+          condominiumName: selectedCondo?.name ?? "condomínio",
+          fullName,
+          email,
+          unitLabel,
+          profileType,
+          residentType: requestForNotify.resident_type,
+          source: "signup",
+        });
+      } catch (error) {
+        console.error("[email:registration-request]", error);
+      }
+    }
+
+    if (!acceptanceResult.ok) {
+      return { error: acceptanceResult.error };
     }
 
     revalidatePath("/", "layout");

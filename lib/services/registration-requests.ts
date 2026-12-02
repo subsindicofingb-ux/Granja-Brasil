@@ -503,6 +503,19 @@ export async function fulfillRegistrationRequest(input: {
   const resolvedMembershipRole =
     input.membershipRole ?? mapProfileTypeToMembershipRole(request.profile_type);
 
+  if (request.profile_type === REGISTRATION_PROFILE_TYPES.SYNDIC) {
+    const { data: superAdminRows, error: superAdminError } = await admin
+      .from("memberships")
+      .select("id")
+      .eq("profile_id", input.reviewerProfileId)
+      .eq("role", ROLES.SUPER_ADMIN)
+      .limit(1);
+
+    if (superAdminError || !superAdminRows?.length) {
+      return serviceError("Somente a administração da Granja pode liberar o cadastro de síndico.");
+    }
+  }
+
   if (isOtherProfile && !input.membershipRole) {
     return serviceError("Selecione a função do usuário antes de aprovar.");
   }
@@ -908,16 +921,34 @@ export async function createRegistrationRequestAsAdmin(input: {
   }
 }
 
+type RegistrationQueueOptions = {
+  /** Inscrição de síndico só aparece para a Granja (super admin). */
+  excludeSyndicRelease?: boolean;
+};
+
+function withoutSyndicReleaseRequests(
+  requests: RegistrationRequestRecord[],
+  options?: RegistrationQueueOptions,
+): RegistrationRequestRecord[] {
+  if (!options?.excludeSyndicRelease) {
+    return requests;
+  }
+
+  return requests.filter((request) => request.profile_type !== REGISTRATION_PROFILE_TYPES.SYNDIC);
+}
+
 export async function listRegistrationRequestsByCondominium(
   condominiumId: string,
   status?: RegistrationRequestStatus,
+  options?: RegistrationQueueOptions,
 ): Promise<ServiceResult<RegistrationRequestRecord[]>> {
-  return listRegistrationRequestsForCondominiums([condominiumId], status);
+  return listRegistrationRequestsForCondominiums([condominiumId], status, options);
 }
 
 export async function listRegistrationRequestsForCondominiums(
   condominiumIds: string[],
   status?: RegistrationRequestStatus,
+  options?: RegistrationQueueOptions,
 ): Promise<ServiceResult<RegistrationRequestRecord[]>> {
   if (condominiumIds.length === 0) {
     return serviceOk([]);
@@ -942,7 +973,12 @@ export async function listRegistrationRequestsForCondominiums(
       return serviceError(mapSupabaseError(error));
     }
 
-    return serviceOk(((data as RequestRow[] | null) ?? []).map(mapRequestRow));
+    return serviceOk(
+      withoutSyndicReleaseRequests(
+        ((data as RequestRow[] | null) ?? []).map(mapRequestRow),
+        options,
+      ),
+    );
   } catch {
     return serviceError("Não foi possível carregar as solicitações.");
   }
@@ -950,12 +986,14 @@ export async function listRegistrationRequestsForCondominiums(
 
 export async function countPendingRegistrationRequests(
   condominiumId: string,
+  options?: RegistrationQueueOptions,
 ): Promise<ServiceResult<number>> {
-  return countPendingRegistrationRequestsForCondominiums([condominiumId]);
+  return countPendingRegistrationRequestsForCondominiums([condominiumId], options);
 }
 
 export async function countPendingRegistrationRequestsForCondominiums(
   condominiumIds: string[],
+  options?: RegistrationQueueOptions,
 ): Promise<ServiceResult<number>> {
   if (condominiumIds.length === 0) {
     return serviceOk(0);
@@ -964,9 +1002,9 @@ export async function countPendingRegistrationRequestsForCondominiums(
   try {
     const admin = createAdminClient();
 
-    const { count, error } = await admin
+    const { data, error } = await admin
       .from("registration_requests")
-      .select("id", { count: "exact", head: true })
+      .select("profile_type, review_notes, resident_type")
       .in("condominium_id", condominiumIds)
       .eq("status", "pending");
 
@@ -974,7 +1012,18 @@ export async function countPendingRegistrationRequestsForCondominiums(
       return serviceError(mapSupabaseError(error));
     }
 
-    return serviceOk(count ?? 0);
+    const pending = (data ?? []).map((row) =>
+      resolveRegistrationProfileType({
+        profile_type: row.profile_type,
+        review_notes: row.review_notes,
+        resident_type: row.resident_type,
+      }),
+    );
+    const visible = options?.excludeSyndicRelease
+      ? pending.filter((profileType) => profileType !== REGISTRATION_PROFILE_TYPES.SYNDIC)
+      : pending;
+
+    return serviceOk(visible.length);
   } catch {
     return serviceError("Não foi possível contar as solicitações.");
   }

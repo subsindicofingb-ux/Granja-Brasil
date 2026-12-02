@@ -164,14 +164,18 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
   const pendingRegistrationResult = access.permissions.canManageRegistrationRequests
     ? isGlobalRegistrationView
       ? await countAllPendingRegistrationRequests()
-      : await countPendingRegistrationRequestsForCondominiums(registrationScopeIds)
+      : await countPendingRegistrationRequestsForCondominiums(registrationScopeIds, {
+          excludeSyndicRelease: true,
+        })
     : null;
   const pendingRegistrationCount =
     pendingRegistrationResult?.ok ? (pendingRegistrationResult.data ?? 0) : 0;
   const pendingRegistrationListResult = access.permissions.canManageRegistrationRequests
     ? isGlobalRegistrationView
       ? await listAllPendingRegistrationRequests()
-      : await listRegistrationRequestsForCondominiums(registrationScopeIds, "pending")
+      : await listRegistrationRequestsForCondominiums(registrationScopeIds, "pending", {
+          excludeSyndicRelease: true,
+        })
     : null;
   const pendingRegistrationRequests = pendingRegistrationListResult?.ok
     ? (pendingRegistrationListResult.data ?? [])
