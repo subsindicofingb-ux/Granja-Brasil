@@ -17,9 +17,11 @@ import { countVehicles, listVehiclesByCondominium } from "@/lib/services/vehicle
 import { ROLES, VEHICLE_STATUS } from "@/lib/constants";
 import {
   listAllPendingRegistrationRequests,
+  listPublicCondominiums,
   listRecentSignupsWithoutRequest,
   listRegistrationRequestsForCondominiums,
   type OrphanSignupAccount,
+  type PublicCondominiumOption,
 } from "@/lib/services/registration-requests";
 import { getRegistrationScopeCondominiumIds } from "@/lib/registrations/scope";
 import {
@@ -191,6 +193,11 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
     orphanSignupsResult && !orphanSignupsResult.ok
       ? (orphanSignupsResult.error ?? "Não foi possível buscar contas sem solicitação.")
       : null;
+  const orphanCondominiumsResult =
+    orphanSignups.length > 0 ? await listPublicCondominiums() : null;
+  const orphanSignupCondominiums: PublicCondominiumOption[] = orphanCondominiumsResult?.ok
+    ? (orphanCondominiumsResult.data ?? [])
+    : [];
 
   if (!result.ok) {
     return <ErrorAlert message={result.error} title="Erro ao carregar o dashboard" />;
@@ -425,6 +432,8 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       pendingRegistrationRequests={pendingRegistrationRequests}
       registrationLoadError={registrationLoadError ?? orphanSignupError}
       orphanSignups={orphanSignups}
+      orphanSignupCondominiums={orphanSignupCondominiums}
+      orphanSignupRoles={getAssignableMemberRoles(access.role)}
       totalVehicleCount={totalVehicleCount}
       pendingVehicleCount={pendingVehicleCount}
       pendingVisitorCount={pendingVisitorCount}

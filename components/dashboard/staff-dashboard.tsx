@@ -19,9 +19,13 @@ import {
   getAnnouncementPriorityLabel,
 } from "@/lib/announcements/labels";
 import type { getRolePermissions } from "@/lib/auth/roles";
-import { RESERVATION_STATUS, VEHICLE_STATUS, type ReservationStatus } from "@/lib/constants";
+import { RESERVATION_STATUS, VEHICLE_STATUS, type ReservationStatus, type Role } from "@/lib/constants";
 import type { RegistrationRequestRecord } from "@/lib/registrations/types";
-import type { OrphanSignupAccount } from "@/lib/services/registration-requests";
+import type {
+  OrphanSignupAccount,
+  PublicCondominiumOption,
+} from "@/lib/services/registration-requests";
+import { OrphanSignupReleaseList } from "@/components/registrations/orphan-signup-release-list";
 import { ErrorAlert } from "@/components/shared/feedback";
 import type { GeneralCondominiumOverviewMetrics } from "@/lib/services/dashboard";
 import type { ReservationWithDetails } from "@/lib/reservations/types";
@@ -50,6 +54,8 @@ export type StaffDashboardProps = {
   pendingRegistrationRequests: RegistrationRequestRecord[];
   registrationLoadError?: string | null;
   orphanSignups?: OrphanSignupAccount[];
+  orphanSignupCondominiums?: PublicCondominiumOption[];
+  orphanSignupRoles?: Role[];
   totalVehicleCount: number;
   pendingVehicleCount: number;
   pendingVisitorCount: number;
@@ -106,6 +112,8 @@ export function StaffDashboard({
   pendingRegistrationRequests,
   registrationLoadError = null,
   orphanSignups = [],
+  orphanSignupCondominiums = [],
+  orphanSignupRoles = [],
   totalVehicleCount,
   pendingVehicleCount,
   pendingVisitorCount,
@@ -658,29 +666,12 @@ export function StaffDashboard({
 
       {registrationLoadError && <ErrorAlert message={registrationLoadError} />}
 
-      {orphanSignups.length > 0 && (
-        <Card className="border-amber-300 bg-amber-50/70">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">
-              Contas criadas sem solicitação ({orphanSignups.length})
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-amber-950">
-              A pessoa criou a conta, mas a solicitação não entrou na fila de liberação.
-            </p>
-            {orphanSignups.map((account) => (
-              <div key={account.profileId} className="rounded-lg border bg-card p-3 text-sm">
-                <p className="font-medium">{account.fullName}</p>
-                <p className="text-muted-foreground">{account.email || "E-mail não encontrado"}</p>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Conta criada em {formatDateTime(account.createdAt)}
-                </p>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
+      <OrphanSignupReleaseList
+        condoSlug={condoSlug}
+        accounts={orphanSignups}
+        condominiums={orphanSignupCondominiums}
+        assignableRoles={orphanSignupRoles}
+      />
 
       {showDashboardPendencies &&
         (permissions.canManageRegistrationRequests || isGlobalRegistrationView) &&

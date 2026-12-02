@@ -416,13 +416,24 @@ export async function sendRegistrationApprovedNotification(
       ? `Seu acesso facial ControlID foi liberado nos locais: ${event.accessDeviceNames.join(", ")}.`
       : "Seu acesso ao painel do condomínio já está liberado.";
 
+  const roleLabels = new Set([
+    "Síndico",
+    "Administrador",
+    "Sub-síndico",
+    "Porteiro",
+    "Funcionário",
+  ]);
+  const qualificationLine = roleLabels.has(event.unitLabel)
+    ? `Função: ${event.unitLabel}`
+    : `Unidade: ${event.unitLabel}`;
+
   const text = [
     `Olá, ${event.fullName},`,
     ``,
     `Bem-vindo(a) ao ${event.condominiumName}!`,
     ``,
     `Seu cadastro foi aprovado.`,
-    `Unidade: ${event.unitLabel}`,
+    qualificationLine,
     accessLine,
     ``,
     `Acesse o sistema com seu e-mail e senha para acompanhar avisos, reservas e demais serviços do condomínio.`,

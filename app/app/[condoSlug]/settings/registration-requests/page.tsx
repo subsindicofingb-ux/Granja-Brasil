@@ -5,11 +5,13 @@ import { ROLES } from "@/lib/constants";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import {
   listAllPendingRegistrationRequests,
+  listPublicCondominiums,
   listPublicUnitsByCondominium,
   listRecentSignupsWithoutRequest,
   listRegistrationRequestsForCondominiums,
   type PublicUnitOption,
 } from "@/lib/services/registration-requests";
+import { OrphanSignupReleaseList } from "@/components/registrations/orphan-signup-release-list";
 import { getRegistrationScopeCondominiumIds } from "@/lib/registrations/scope";
 import {
   loadActiveAccessDevicesByCondominiumIds,
@@ -18,7 +20,6 @@ import {
 import { RegistrationRequestList } from "@/components/registrations/registration-request-list";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
-import { formatDateTime } from "@/lib/utils";
 
 interface RegistrationRequestsPageProps {
   params: Promise<{ condoSlug: string }>;
@@ -71,6 +72,11 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
 
   const orphanSignupsResult = isGlobalView ? await listRecentSignupsWithoutRequest() : null;
   const orphanSignups = orphanSignupsResult?.ok ? (orphanSignupsResult.data ?? []) : [];
+  const orphanCondominiumsResult =
+    orphanSignups.length > 0 ? await listPublicCondominiums() : null;
+  const orphanCondominiums = orphanCondominiumsResult?.ok
+    ? (orphanCondominiumsResult.data ?? [])
+    : [];
 
   const [accessDevicesResult, requestAccessDevicesResult] = requestsResult.ok
     ? await Promise.all([
@@ -102,25 +108,12 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
         />
       )}
 
-      {orphanSignups.length > 0 && (
-        <section className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
-          <h2 className="text-base font-semibold text-amber-950">
-            Contas criadas sem solicitação ({orphanSignups.length})
-          </h2>
-          <p className="text-sm text-amber-950">
-            A pessoa criou a conta, mas a solicitação não entrou na fila de liberação.
-          </p>
-          {orphanSignups.map((account) => (
-            <div key={account.profileId} className="rounded-lg border bg-card p-3 text-sm">
-              <p className="font-medium">{account.fullName}</p>
-              <p className="text-muted-foreground">{account.email || "E-mail não encontrado"}</p>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Conta criada em {formatDateTime(account.createdAt)}
-              </p>
-            </div>
-          ))}
-        </section>
-      )}
+      <OrphanSignupReleaseList
+        condoSlug={condoSlug}
+        accounts={orphanSignups}
+        condominiums={orphanCondominiums}
+        assignableRoles={assignableRoles}
+      />
 
       {requestsResult.ok && (
         <RegistrationRequestList

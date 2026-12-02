@@ -3,9 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireCondoPermission } from "@/lib/auth/access";
-import { canAssignMemberRole } from "@/lib/auth/member-roles";
+import { canAssignMemberRole, getMemberRoleLabel } from "@/lib/auth/member-roles";
+import { isSuperAdmin } from "@/lib/auth/session";
 import type { AuthActionState } from "@/lib/auth/types";
-import type { Role } from "@/lib/constants";
+import { ROLES, type Role } from "@/lib/constants";
+import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
+import { sendRegistrationApprovedNotification } from "@/lib/email/registration-notifications";
+import { isEmailConfigured } from "@/lib/email/send-email";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   notifyRegistrationApprovedEvent,
   notifyRegistrationRequestEvent,
@@ -144,6 +149,133 @@ export async function reviewRegistrationRequestAction(
       action === "approve"
         ? "Cadastro aprovado. O usuário já pode acessar o condomínio."
         : "Solicitação recusada.",
+  };
+}
+
+export async function releaseOrphanSignupAction(
+  _prev: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  const condoSlug = String(formData.get("condo_slug") ?? "").trim();
+  const profileId = String(formData.get("profile_id") ?? "").trim();
+  const condominiumId = String(formData.get("condominium_id") ?? "").trim();
+  const role = String(formData.get("role") ?? "") as Role;
+
+  const access = await requireCondoPermission(
+    condoSlug,
+    (ctx) => ctx.permissions.canManageRegistrationRequests,
+    { redirectTo: `/app/${condoSlug}/settings/registration-requests` },
+  );
+
+  if (!(await isSuperAdmin()) || access.role !== ROLES.SUPER_ADMIN) {
+    return { error: "Somente a administração da Granja pode liberar esta conta." };
+  }
+
+  if (!profileId || !condominiumId || !role) {
+    return { error: "Escolha o condomínio e a função antes de liberar." };
+  }
+
+  if (role === ROLES.SUPER_ADMIN || !canAssignMemberRole(access.role, role)) {
+    return { error: "Você não pode atribuir esta função." };
+  }
+
+  const admin = createAdminClient();
+  const { data: condominium, error: condominiumError } = await admin
+    .from("condominiums")
+    .select("id, name, slug")
+    .eq("id", condominiumId)
+    .maybeSingle();
+
+  if (condominiumError || !condominium) {
+    return { error: "Condomínio não encontrado." };
+  }
+
+  if (isGeneralCondominium(condominium.slug)) {
+    return { error: "Escolha o condomínio do bloco, por exemplo o Bromélias." };
+  }
+
+  const [{ data: userResult, error: userError }, { data: profile }] = await Promise.all([
+    admin.auth.admin.getUserById(profileId),
+    admin.from("profiles").select("full_name").eq("id", profileId).maybeSingle(),
+  ]);
+  const email = userResult.user?.email?.trim().toLowerCase() ?? "";
+  const fullName =
+    profile?.full_name?.trim() ||
+    userResult.user?.user_metadata?.full_name?.toString().trim() ||
+    email.split("@")[0] ||
+    "Usuário";
+
+  if (userError || !email) {
+    return { error: "Não foi possível localizar o e-mail desta conta." };
+  }
+
+  if (!isEmailConfigured()) {
+    return { error: "O e-mail não está configurado. O acesso não foi alterado." };
+  }
+
+  const { error: confirmError } = await admin.auth.admin.updateUserById(profileId, {
+    email_confirm: true,
+  });
+
+  if (confirmError) {
+    return { error: "Não foi possível confirmar o e-mail desta conta." };
+  }
+
+  const condominiumName = formatCondominiumDisplayName(condominium.name, condominium.slug);
+  const sent = await sendRegistrationApprovedNotification({
+    type: "registration_request_approved",
+    condominiumId: condominium.id,
+    condominiumName,
+    fullName,
+    email,
+    unitLabel: getMemberRoleLabel(role),
+  });
+
+  if (!sent) {
+    return { error: "O e-mail não saiu. A conta continua na lista. Tente novamente." };
+  }
+
+  const { data: existingMembership, error: membershipLookupError } = await admin
+    .from("memberships")
+    .select("id, role")
+    .eq("profile_id", profileId)
+    .eq("condominium_id", condominium.id)
+    .maybeSingle();
+
+  if (membershipLookupError) {
+    return {
+      error: "O e-mail foi enviado, mas não foi possível verificar o vínculo. Tente novamente.",
+    };
+  }
+
+  if (!existingMembership) {
+    const { error: insertError } = await admin.from("memberships").insert({
+      profile_id: profileId,
+      condominium_id: condominium.id,
+      role,
+    });
+
+    if (insertError && insertError.code !== "23505") {
+      return {
+        error: "O e-mail foi enviado, mas o acesso não foi gravado. Tente novamente.",
+      };
+    }
+  } else if (existingMembership.role !== role) {
+    const { error: updateError } = await admin
+      .from("memberships")
+      .update({ role })
+      .eq("id", existingMembership.id);
+
+    if (updateError) {
+      return { error: "O e-mail foi enviado, mas a função não foi atualizada." };
+    }
+  }
+
+  revalidateRegistrationPaths(condoSlug);
+  revalidatePath(`/app/${condominium.slug}`);
+
+  return {
+    success: `Acesso liberado. Enviamos o e-mail para ${email}. A pessoa entra com a senha do cadastro.`,
   };
 }
 
