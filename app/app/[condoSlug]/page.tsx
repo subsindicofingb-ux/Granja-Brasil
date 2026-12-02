@@ -130,7 +130,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
   const isGranjaAdministrationDashboard =
     isGeneralCondoDashboard &&
     (viewerIsSuperAdmin || access.role === ROLES.ADMIN);
-  const isGlobalRegistrationView = viewerIsSuperAdmin || isGranjaAdministrationDashboard;
+  const isGlobalRegistrationView = isGranjaAdministrationDashboard;
   const scopedOverviewCondominiumIdsResult =
     isGeneralCondoDashboard && !isGranjaAdministrationDashboard
       ? await getGranjaChildCondominiumIds()
@@ -167,7 +167,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
   const canReviewRegistrations =
     viewerIsSuperAdmin || access.permissions.canManageRegistrationRequests;
   const pendingRegistrationListResult = canReviewRegistrations
-    ? viewerIsSuperAdmin || isGlobalRegistrationView
+    ? isGlobalRegistrationView
       ? await listAllPendingRegistrationRequests()
       : await listRegistrationRequestsForCondominiums(registrationScopeIds, "pending", {
           excludeSyndicRelease: true,
@@ -175,13 +175,13 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
     : null;
   const pendingRegistrationRequests = (
     pendingRegistrationListResult?.ok ? (pendingRegistrationListResult.data ?? []) : []
-  ).filter((request) => viewerIsSuperAdmin || request.profile_type !== "syndic");
+  ).filter((request) => isGlobalRegistrationView || request.profile_type !== "syndic");
   const pendingRegistrationCount = pendingRegistrationRequests.length;
   const registrationLoadError =
     pendingRegistrationListResult && !pendingRegistrationListResult.ok
       ? (pendingRegistrationListResult.error ?? "Não foi possível carregar as solicitações.")
       : null;
-  const orphanSignupsResult = viewerIsSuperAdmin
+  const orphanSignupsResult = isGlobalRegistrationView
     ? await listRecentSignupsWithoutRequest()
     : null;
   const orphanSignups: OrphanSignupAccount[] = orphanSignupsResult?.ok

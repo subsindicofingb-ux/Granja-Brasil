@@ -152,10 +152,6 @@ export function isAnnouncementVisibleInContext(
     return true;
   }
 
-  if (isGranjaSource && !isGranjaContext) {
-    return true;
-  }
-
   return false;
 }
 

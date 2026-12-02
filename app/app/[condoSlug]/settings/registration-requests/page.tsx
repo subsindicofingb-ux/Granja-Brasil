@@ -2,6 +2,7 @@ import { requireCondoPermission } from "@/lib/auth/access";
 import { getAssignableMemberRoles } from "@/lib/auth/member-roles";
 import { isSuperAdmin } from "@/lib/auth/session";
 import { ROLES } from "@/lib/constants";
+import { isGeneralCondominium } from "@/lib/condominiums/display";
 import {
   listAllPendingRegistrationRequests,
   listPublicUnitsByCondominium,
@@ -32,7 +33,9 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
     { redirectTo: `/app/${condoSlug}/settings` },
   );
 
-  const isGlobalView = access.role === ROLES.SUPER_ADMIN || (await isSuperAdmin());
+  const isGlobalView =
+    isGeneralCondominium(condoSlug) &&
+    (access.role === ROLES.SUPER_ADMIN || (await isSuperAdmin()));
   const scopeCondominiumIds = isGlobalView
     ? []
     : await getRegistrationScopeCondominiumIds({
