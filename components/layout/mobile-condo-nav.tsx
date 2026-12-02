@@ -97,6 +97,33 @@ export function MobileCondoNav({ condoSlug, access, memberships }: MobileCondoNa
             {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
           </button>
         </div>
+        {memberships.length > 1 && (
+          <label className="mt-3 block">
+            <span className="mb-1 block text-xs font-medium text-muted-foreground">
+              Trocar condomínio
+            </span>
+            <select
+              className="flex h-11 w-full rounded-xl border border-input bg-background px-3 text-base"
+              value={condoSlug}
+              disabled={pending}
+              onChange={(event) => {
+                const slug = event.target.value;
+                if (!slug || slug === condoSlug) {
+                  return;
+                }
+                startTransition(async () => {
+                  await selectCondominiumAction(slug);
+                });
+              }}
+            >
+              {memberships.map((membership) => (
+                <option key={membership.id} value={membership.condominium.slug}>
+                  {membership.condominium.name} · {getRolePermissions(membership.role).label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </header>
 
       {open && (

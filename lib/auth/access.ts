@@ -6,6 +6,7 @@ import {
   appendMissingDoormanBlockEntries,
   groupAccessibleCondominiums,
   findMembershipForCondoSlug,
+  membershipKeepsOwnCondominium,
 } from "@/lib/auth/membership-groups";
 import { setActiveCondoSlug } from "@/lib/auth/active-condo";
 import { ensureProfile, getAuthUser, requireSession, isSuperAdmin } from "@/lib/auth/session";
@@ -236,7 +237,9 @@ export async function getCondoAccess(slug: string): Promise<CondoAccess | null> 
 
   if (membership) {
     const displayCondominium =
-      targetBlock && getDoormanBlockForCondominium(membership.condominium)
+      targetBlock &&
+      !membershipKeepsOwnCondominium(membership.role) &&
+      getDoormanBlockForCondominium(membership.condominium)
         ? { ...membership.condominium, name: targetBlock.label }
         : membership.condominium;
 

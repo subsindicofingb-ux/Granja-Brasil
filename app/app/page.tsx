@@ -92,9 +92,11 @@ export default async function AppHomePage() {
           </div>
           <h1 className="mt-5 text-xl font-bold sm:text-2xl">Olá, {firstName}</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground sm:text-base">
-            {memberships.length > 0
-              ? "Selecione o condomínio que deseja acessar."
-              : BRAND_TAGLINE}
+            {memberships.length > 1
+              ? "Escolha o condomínio. Com o mesmo e-mail e a mesma senha você troca de um para o outro no menu."
+              : memberships.length > 0
+                ? "Selecione o condomínio que deseja acessar."
+                : BRAND_TAGLINE}
           </p>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{session.user.email}</p>
         </section>

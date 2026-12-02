@@ -12,9 +12,10 @@ import { buildTabSessionRedirect } from "@/lib/auth/session-tab";
 import { cleanupOrphanResidentMemberships } from "@/lib/auth/membership-cleanup";
 import { SIGNUP_SUCCESS_PATH } from "@/lib/auth/signup-success";
 import { getSignupEmailValidationError } from "@/lib/auth/email-validation";
-import { canAssignMemberRole, isGranjaOnlyMemberRole } from "@/lib/auth/member-roles";
+import { canAssignMemberRole, getMemberRoleLabel, isGranjaOnlyMemberRole } from "@/lib/auth/member-roles";
+import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { canCreateInCategory, canDeleteInCategory } from "@/lib/auth/permission-matrix";
-import { ensureProfile, getAuthUser } from "@/lib/auth/session";
+import { ensureProfile, getAuthUser, isSuperAdmin } from "@/lib/auth/session";
 import type { AuthActionState } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -770,6 +771,140 @@ export async function selectCondominiumFormAction(formData: FormData) {
     redirect("/app");
   }
   await selectCondominiumAction(slug);
+}
+
+export async function linkAccountToCondominiumsAction(
+  _prev: AuthActionState,
+  formData: FormData,
+): Promise<AuthActionState> {
+  const condoSlug = String(formData.get("condo_slug") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const role = String(formData.get("role") ?? ROLES.SYNDIC) as Role;
+  const condominiumIds = [
+    ...new Set(
+      formData
+        .getAll("condominium_id")
+        .map((value) => String(value).trim())
+        .filter(Boolean),
+    ),
+  ];
+
+  const access = await requireCondoAccess(condoSlug);
+
+  if (access.role !== ROLES.SUPER_ADMIN || !(await isSuperAdmin())) {
+    return { error: "Somente a administração da Granja pode vincular vários condomínios." };
+  }
+
+  if (!email || condominiumIds.length === 0) {
+    return { error: "Informe o e-mail e marque ao menos um condomínio." };
+  }
+
+  if ((role !== ROLES.SYNDIC && role !== ROLES.ADMIN) || !canAssignMemberRole(access.role, role)) {
+    return { error: "Escolha síndico ou administrador." };
+  }
+
+  const admin = createAdminClient();
+  const { data: listed, error: listError } = await admin.auth.admin.listUsers({
+    page: 1,
+    perPage: 1000,
+  });
+
+  if (listError) {
+    return { error: "Não foi possível buscar usuários." };
+  }
+
+  const targetUser = listed.users.find((user) => user.email?.toLowerCase() === email);
+
+  if (!targetUser) {
+    return {
+      error: "Este e-mail ainda não tem conta. A pessoa se cadastra uma vez e depois entra em todos os condomínios vinculados.",
+    };
+  }
+
+  const { data: condominiums, error: condominiumError } = await admin
+    .from("condominiums")
+    .select("id, name, slug")
+    .in("id", condominiumIds);
+
+  if (condominiumError) {
+    return { error: "Não foi possível carregar os condomínios." };
+  }
+
+  const selected = (condominiums ?? []).filter(
+    (condominium) => !isGeneralCondominium(condominium.slug),
+  );
+
+  if (selected.length === 0) {
+    return { error: "Marque os condomínios que esta pessoa administra." };
+  }
+
+  const fullName =
+    (targetUser.user_metadata?.full_name as string | undefined)?.trim() ||
+    (targetUser.user_metadata?.name as string | undefined)?.trim() ||
+    email.split("@")[0] ||
+    "Usuário";
+
+  const { error: confirmError } = await admin.auth.admin.updateUserById(targetUser.id, {
+    email_confirm: true,
+  });
+
+  if (confirmError) {
+    return { error: "Não foi possível confirmar o e-mail desta conta." };
+  }
+
+  await admin.from("profiles").upsert(
+    { id: targetUser.id, full_name: fullName },
+    { onConflict: "id" },
+  );
+
+  const names: string[] = [];
+
+  for (const condominium of selected) {
+    const displayName = formatCondominiumDisplayName(condominium.name, condominium.slug);
+    const { data: existingMembership, error: lookupError } = await admin
+      .from("memberships")
+      .select("id, role")
+      .eq("profile_id", targetUser.id)
+      .eq("condominium_id", condominium.id)
+      .maybeSingle();
+
+    if (lookupError) {
+      return { error: `Não foi possível verificar o vínculo em ${displayName}.` };
+    }
+
+    if (!existingMembership) {
+      const { error: insertError } = await admin.from("memberships").insert({
+        profile_id: targetUser.id,
+        condominium_id: condominium.id,
+        role,
+      });
+
+      if (insertError && insertError.code !== "23505") {
+        return { error: `Não foi possível vincular ${displayName}.` };
+      }
+    } else if (existingMembership.role !== role) {
+      const { error: updateError } = await admin
+        .from("memberships")
+        .update({ role })
+        .eq("id", existingMembership.id);
+
+      if (updateError) {
+        return { error: `Não foi possível atualizar a função em ${displayName}.` };
+      }
+    }
+
+    names.push(displayName);
+    revalidatePath(`/app/${condominium.slug}`);
+  }
+
+  revalidatePath("/app");
+  revalidatePath(`/app/${condoSlug}/settings`);
+
+  const roleLabel = getMemberRoleLabel(role).toLowerCase();
+
+  return {
+    success: `${fullName} é ${roleLabel} de ${names.join(", ")}. O acesso continua o mesmo e-mail e a mesma senha. No app, a troca fica em Trocar condomínio.`,
+  };
 }
 
 export async function addMembershipAction(

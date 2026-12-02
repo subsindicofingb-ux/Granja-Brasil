@@ -10,6 +10,8 @@ import { PageHeader } from "@/components/shared/page-shell";
 import { PermissionGate, RoleBadge } from "@/components/auth/permission-gate";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LinkSyndicCondominiumsForm } from "@/components/auth/link-syndic-condominiums-form";
+import { listPublicCondominiums } from "@/lib/services/registration-requests";
 
 interface SettingsPageProps {
   params: Promise<{ condoSlug: string }>;
@@ -18,6 +20,9 @@ interface SettingsPageProps {
 export default async function SettingsPage({ params }: SettingsPageProps) {
   const { condoSlug } = await params;
   const access = await requireCondoAccess(condoSlug);
+  const condominiumsResult =
+    access.role === ROLES.SUPER_ADMIN ? await listPublicCondominiums() : null;
+  const condominiums = condominiumsResult?.ok ? (condominiumsResult.data ?? []) : [];
   const assignableMemberRoles = getAssignableMemberRoles(access.role);
   const granjaMemberRoles = assignableMemberRoles.filter((role) =>
     isGranjaOnlyMemberRole(role),
@@ -147,6 +152,21 @@ export default async function SettingsPage({ params }: SettingsPageProps) {
                 Ver solicitações
               </Link>
             </Button>
+          </CardContent>
+        </Card>
+      </PermissionGate>
+
+      <PermissionGate access={access} allow={(ctx) => ctx.role === ROLES.SUPER_ADMIN}>
+        <Card id="sindico-condominios">
+          <CardHeader>
+            <CardTitle className="text-base">Síndico de vários condomínios</CardTitle>
+            <CardDescription>
+              Use o e-mail de quem já tem conta. Marque cada condomínio que essa pessoa administra.
+              Ela entra uma vez e troca de condomínio no menu.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <LinkSyndicCondominiumsForm condoSlug={condoSlug} condominiums={condominiums} />
           </CardContent>
         </Card>
       </PermissionGate>

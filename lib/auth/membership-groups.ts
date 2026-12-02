@@ -1,4 +1,4 @@
-import type { Role } from "@/lib/constants";
+import { ROLES, type Role } from "@/lib/constants";
 import type { MembershipWithCondo } from "@/lib/auth/types";
 import {
   DOORMAN_BLOCKS,
@@ -6,6 +6,18 @@ import {
   getDoormanBlockForCondominium,
   type DoormanBlockDefinition,
 } from "@/lib/condominiums/doorman-blocks";
+
+/** Síndico, administrador, sub-síndico e morador entram só nos condomínios em que foram vinculados. */
+const OWN_CONDOMINIUM_ROLES = new Set<Role>([
+  ROLES.SYNDIC,
+  ROLES.SUB_SYNDIC,
+  ROLES.ADMIN,
+  ROLES.RESIDENT,
+]);
+
+export function membershipKeepsOwnCondominium(role: Role): boolean {
+  return OWN_CONDOMINIUM_ROLES.has(role);
+}
 
 function pickPrimaryMembership(group: MembershipWithCondo[]): MembershipWithCondo {
   return [...group].sort((left, right) =>
@@ -20,7 +32,9 @@ export function groupAccessibleCondominiums(
   const blockGroups = new Map<string, { block: DoormanBlockDefinition; items: MembershipWithCondo[] }>();
 
   for (const membership of memberships) {
-    const block = getDoormanBlockForCondominium(membership.condominium);
+    const block = membershipKeepsOwnCondominium(membership.role)
+      ? null
+      : getDoormanBlockForCondominium(membership.condominium);
     if (!block) {
       standalone.push(membership);
       continue;
@@ -129,6 +143,10 @@ export function findMembershipForCondoSlug(
   }
 
   return memberships.find((membership) => {
+    if (membershipKeepsOwnCondominium(membership.role)) {
+      return false;
+    }
+
     const block = getDoormanBlockForCondominium(membership.condominium);
     return block?.id === targetBlock.id;
   });
