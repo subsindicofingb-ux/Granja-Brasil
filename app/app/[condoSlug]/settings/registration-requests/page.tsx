@@ -1,9 +1,11 @@
 import { requireCondoPermission } from "@/lib/auth/access";
 import { getAssignableMemberRoles } from "@/lib/auth/member-roles";
+import { isSuperAdmin } from "@/lib/auth/session";
 import { ROLES } from "@/lib/constants";
 import {
   listAllPendingRegistrationRequests,
   listPublicUnitsByCondominium,
+  listRecentSignupsWithoutRequest,
   listRegistrationRequestsForCondominiums,
   type PublicUnitOption,
 } from "@/lib/services/registration-requests";
@@ -15,6 +17,7 @@ import {
 import { RegistrationRequestList } from "@/components/registrations/registration-request-list";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
+import { formatDateTime } from "@/lib/utils";
 
 interface RegistrationRequestsPageProps {
   params: Promise<{ condoSlug: string }>;
@@ -29,7 +32,7 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
     { redirectTo: `/app/${condoSlug}/settings` },
   );
 
-  const isGlobalView = access.role === ROLES.SUPER_ADMIN;
+  const isGlobalView = access.role === ROLES.SUPER_ADMIN || (await isSuperAdmin());
   const scopeCondominiumIds = isGlobalView
     ? []
     : await getRegistrationScopeCondominiumIds({
@@ -63,6 +66,9 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
     }
   }
 
+  const orphanSignupsResult = isGlobalView ? await listRecentSignupsWithoutRequest() : null;
+  const orphanSignups = orphanSignupsResult?.ok ? (orphanSignupsResult.data ?? []) : [];
+
   const [accessDevicesResult, requestAccessDevicesResult] = requestsResult.ok
     ? await Promise.all([
         loadActiveAccessDevicesByCondominiumIds(condominiumIds),
@@ -85,6 +91,32 @@ export default async function RegistrationRequestsPage({ params }: RegistrationR
 
       {!requestsResult.ok && (
         <ErrorAlert message={requestsResult.error ?? "Erro ao carregar solicitações."} />
+      )}
+
+      {orphanSignupsResult && !orphanSignupsResult.ok && (
+        <ErrorAlert
+          message={orphanSignupsResult.error ?? "Erro ao buscar contas sem solicitação."}
+        />
+      )}
+
+      {orphanSignups.length > 0 && (
+        <section className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+          <h2 className="text-base font-semibold text-amber-950">
+            Contas criadas sem solicitação ({orphanSignups.length})
+          </h2>
+          <p className="text-sm text-amber-950">
+            A pessoa criou a conta, mas a solicitação não entrou na fila de liberação.
+          </p>
+          {orphanSignups.map((account) => (
+            <div key={account.profileId} className="rounded-lg border bg-card p-3 text-sm">
+              <p className="font-medium">{account.fullName}</p>
+              <p className="text-muted-foreground">{account.email || "E-mail não encontrado"}</p>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Conta criada em {formatDateTime(account.createdAt)}
+              </p>
+            </div>
+          ))}
+        </section>
       )}
 
       {requestsResult.ok && (

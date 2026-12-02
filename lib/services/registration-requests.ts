@@ -1029,6 +1029,17 @@ export async function countPendingRegistrationRequestsForCondominiums(
   }
 }
 
+export type OrphanSignupAccount = {
+  profileId: string;
+  fullName: string;
+  email: string;
+  createdAt: string;
+};
+
+function logRegistrationQueryFailure(context: string, error: string): void {
+  console.error(`[registration-requests:${context}] ${error}`);
+}
+
 export async function listAllPendingRegistrationRequests(): Promise<
   ServiceResult<RegistrationRequestRecord[]>
 > {
@@ -1041,13 +1052,115 @@ export async function listAllPendingRegistrationRequests(): Promise<
       .eq("status", "pending")
       .order("created_at", { ascending: false });
 
+    if (!error) {
+      return serviceOk(((data as RequestRow[] | null) ?? []).map(mapRequestRow));
+    }
+
+    logRegistrationQueryFailure("list-all", error.message);
+
+    const fallback = await admin
+      .from("registration_requests")
+      .select("*")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+
+    if (fallback.error) {
+      logRegistrationQueryFailure("list-all-fallback", fallback.error.message);
+      return serviceError(mapSupabaseError(fallback.error));
+    }
+
+    const condominiumIds = [
+      ...new Set((fallback.data ?? []).map((row) => row.condominium_id)),
+    ];
+    const { data: condominiums } = condominiumIds.length
+      ? await admin.from("condominiums").select("id, name, slug").in("id", condominiumIds)
+      : { data: [] };
+    const condominiumById = new Map((condominiums ?? []).map((condo) => [condo.id, condo]));
+
+    return serviceOk(
+      (fallback.data ?? []).map((row) =>
+        mapRequestRow({
+          ...row,
+          condominium: condominiumById.get(row.condominium_id),
+        } as RequestRow),
+      ),
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Não foi possível carregar as solicitações.";
+    logRegistrationQueryFailure("list-all", message);
+    return serviceError("Não foi possível carregar as solicitações.");
+  }
+}
+
+/** Conta criada nos últimos 30 dias, sem vínculo e sem solicitação. */
+export async function listRecentSignupsWithoutRequest(): Promise<
+  ServiceResult<OrphanSignupAccount[]>
+> {
+  try {
+    const admin = createAdminClient();
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    const { data: profiles, error } = await admin
+      .from("profiles")
+      .select("id, full_name, created_at")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
     if (error) {
+      logRegistrationQueryFailure("orphan-signups", error.message);
       return serviceError(mapSupabaseError(error));
     }
 
-    return serviceOk(((data as RequestRow[] | null) ?? []).map(mapRequestRow));
-  } catch {
-    return serviceError("Não foi possível carregar as solicitações.");
+    const profileIds = (profiles ?? []).map((profile) => profile.id);
+    if (profileIds.length === 0) {
+      return serviceOk([]);
+    }
+
+    const [{ data: memberships, error: membershipError }, { data: requests, error: requestError }] =
+      await Promise.all([
+        admin.from("memberships").select("profile_id").in("profile_id", profileIds),
+        admin.from("registration_requests").select("profile_id").in("profile_id", profileIds),
+      ]);
+
+    if (membershipError) {
+      logRegistrationQueryFailure("orphan-signups", membershipError.message);
+      return serviceError(mapSupabaseError(membershipError));
+    }
+
+    if (requestError) {
+      logRegistrationQueryFailure("orphan-signups", requestError.message);
+      return serviceError(mapSupabaseError(requestError));
+    }
+
+    const linkedProfileIds = new Set((memberships ?? []).map((row) => row.profile_id));
+    const requestedProfileIds = new Set((requests ?? []).map((row) => row.profile_id));
+    const orphans = (profiles ?? [])
+      .filter((profile) => !linkedProfileIds.has(profile.id) && !requestedProfileIds.has(profile.id))
+      .slice(0, 20);
+
+    const accounts: OrphanSignupAccount[] = [];
+
+    for (const profile of orphans) {
+      const { data, error: userError } = await admin.auth.admin.getUserById(profile.id);
+      if (userError) {
+        logRegistrationQueryFailure("orphan-signups", userError.message);
+      }
+
+      accounts.push({
+        profileId: profile.id,
+        fullName: profile.full_name,
+        email: data.user?.email ?? "",
+        createdAt: profile.created_at,
+      });
+    }
+
+    return serviceOk(accounts);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Não foi possível buscar contas sem solicitação.";
+    logRegistrationQueryFailure("orphan-signups", message);
+    return serviceError("Não foi possível buscar contas sem solicitação.");
   }
 }
 

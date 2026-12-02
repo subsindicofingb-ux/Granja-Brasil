@@ -21,6 +21,8 @@ import {
 import type { getRolePermissions } from "@/lib/auth/roles";
 import { RESERVATION_STATUS, VEHICLE_STATUS, type ReservationStatus } from "@/lib/constants";
 import type { RegistrationRequestRecord } from "@/lib/registrations/types";
+import type { OrphanSignupAccount } from "@/lib/services/registration-requests";
+import { ErrorAlert } from "@/components/shared/feedback";
 import type { GeneralCondominiumOverviewMetrics } from "@/lib/services/dashboard";
 import type { ReservationWithDetails } from "@/lib/reservations/types";
 import { DashboardRegistrationRequests } from "@/components/dashboard/dashboard-registration-requests";
@@ -46,6 +48,8 @@ export type StaffDashboardProps = {
   reservationsByStatus: Record<ReservationStatus, number>;
   pendingRegistrationCount: number;
   pendingRegistrationRequests: RegistrationRequestRecord[];
+  registrationLoadError?: string | null;
+  orphanSignups?: OrphanSignupAccount[];
   totalVehicleCount: number;
   pendingVehicleCount: number;
   pendingVisitorCount: number;
@@ -100,6 +104,8 @@ export function StaffDashboard({
   reservationsByStatus,
   pendingRegistrationCount,
   pendingRegistrationRequests,
+  registrationLoadError = null,
+  orphanSignups = [],
   totalVehicleCount,
   pendingVehicleCount,
   pendingVisitorCount,
@@ -650,8 +656,34 @@ export function StaffDashboard({
       </div>
       )}
 
+      {registrationLoadError && <ErrorAlert message={registrationLoadError} />}
+
+      {orphanSignups.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/70">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">
+              Contas criadas sem solicitação ({orphanSignups.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <p className="text-sm text-amber-950">
+              A pessoa criou a conta, mas a solicitação não entrou na fila de liberação.
+            </p>
+            {orphanSignups.map((account) => (
+              <div key={account.profileId} className="rounded-lg border bg-card p-3 text-sm">
+                <p className="font-medium">{account.fullName}</p>
+                <p className="text-muted-foreground">{account.email || "E-mail não encontrado"}</p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Conta criada em {formatDateTime(account.createdAt)}
+                </p>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {showDashboardPendencies &&
-        permissions.canManageRegistrationRequests &&
+        (permissions.canManageRegistrationRequests || isGlobalRegistrationView) &&
         pendingRegistrationCount > 0 && (
         <DashboardRegistrationRequests
           condoSlug={condoSlug}

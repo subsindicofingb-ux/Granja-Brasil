@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getRegistrationProfileTypeLabel } from "@/lib/registrations/labels";
 import type { RegistrationRequestRecord } from "@/lib/registrations/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,7 +40,9 @@ export function DashboardRegistrationRequests({
             <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium">{request.full_name}</p>
-                <p className="text-muted-foreground">{request.email}</p>
+                <p className="text-muted-foreground">
+                  {getRegistrationProfileTypeLabel(request.profile_type)} · {request.email}
+                </p>
               </div>
               {showCondominium && request.condominium?.name && (
                 <p className="text-xs font-medium text-muted-foreground">

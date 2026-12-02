@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { requireCondoAccess } from "@/lib/auth/access";
+import { isSuperAdmin } from "@/lib/auth/session";
 import {
   getAssignableMemberRoles,
   getMemberRoleLabel,
@@ -15,10 +16,10 @@ import { countNotificationDashboardAlerts } from "@/lib/services/notifications";
 import { countVehicles, listVehiclesByCondominium } from "@/lib/services/vehicles";
 import { ROLES, VEHICLE_STATUS } from "@/lib/constants";
 import {
-  countAllPendingRegistrationRequests,
-  countPendingRegistrationRequestsForCondominiums,
   listAllPendingRegistrationRequests,
+  listRecentSignupsWithoutRequest,
   listRegistrationRequestsForCondominiums,
+  type OrphanSignupAccount,
 } from "@/lib/services/registration-requests";
 import { getRegistrationScopeCondominiumIds } from "@/lib/registrations/scope";
 import {
@@ -124,10 +125,12 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       ? null
       : unitFilter;
   const isGeneralCondoDashboard = isGeneralCondominium(condoSlug);
+  const viewerIsSuperAdmin =
+    access.role === ROLES.SUPER_ADMIN || (await isSuperAdmin());
   const isGranjaAdministrationDashboard =
     isGeneralCondoDashboard &&
-    (access.role === ROLES.SUPER_ADMIN || access.role === ROLES.ADMIN);
-  const isGlobalRegistrationView = isGranjaAdministrationDashboard;
+    (viewerIsSuperAdmin || access.role === ROLES.ADMIN);
+  const isGlobalRegistrationView = viewerIsSuperAdmin || isGranjaAdministrationDashboard;
   const scopedOverviewCondominiumIdsResult =
     isGeneralCondoDashboard && !isGranjaAdministrationDashboard
       ? await getGranjaChildCondominiumIds()
@@ -161,25 +164,33 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
         condoSlug,
         condominiumId: access.condominium.id,
       });
-  const pendingRegistrationResult = access.permissions.canManageRegistrationRequests
-    ? isGlobalRegistrationView
-      ? await countAllPendingRegistrationRequests()
-      : await countPendingRegistrationRequestsForCondominiums(registrationScopeIds, {
-          excludeSyndicRelease: true,
-        })
-    : null;
-  const pendingRegistrationCount =
-    pendingRegistrationResult?.ok ? (pendingRegistrationResult.data ?? 0) : 0;
-  const pendingRegistrationListResult = access.permissions.canManageRegistrationRequests
-    ? isGlobalRegistrationView
+  const canReviewRegistrations =
+    viewerIsSuperAdmin || access.permissions.canManageRegistrationRequests;
+  const pendingRegistrationListResult = canReviewRegistrations
+    ? viewerIsSuperAdmin || isGlobalRegistrationView
       ? await listAllPendingRegistrationRequests()
       : await listRegistrationRequestsForCondominiums(registrationScopeIds, "pending", {
           excludeSyndicRelease: true,
         })
     : null;
-  const pendingRegistrationRequests = pendingRegistrationListResult?.ok
-    ? (pendingRegistrationListResult.data ?? [])
+  const pendingRegistrationRequests = (
+    pendingRegistrationListResult?.ok ? (pendingRegistrationListResult.data ?? []) : []
+  ).filter((request) => viewerIsSuperAdmin || request.profile_type !== "syndic");
+  const pendingRegistrationCount = pendingRegistrationRequests.length;
+  const registrationLoadError =
+    pendingRegistrationListResult && !pendingRegistrationListResult.ok
+      ? (pendingRegistrationListResult.error ?? "Não foi possível carregar as solicitações.")
+      : null;
+  const orphanSignupsResult = viewerIsSuperAdmin
+    ? await listRecentSignupsWithoutRequest()
+    : null;
+  const orphanSignups: OrphanSignupAccount[] = orphanSignupsResult?.ok
+    ? (orphanSignupsResult.data ?? [])
     : [];
+  const orphanSignupError =
+    orphanSignupsResult && !orphanSignupsResult.ok
+      ? (orphanSignupsResult.error ?? "Não foi possível buscar contas sem solicitação.")
+      : null;
 
   if (!result.ok) {
     return <ErrorAlert message={result.error} title="Erro ao carregar o dashboard" />;
@@ -412,6 +423,8 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       reservationsByStatus={metrics.reservationsByStatus}
       pendingRegistrationCount={pendingRegistrationCount}
       pendingRegistrationRequests={pendingRegistrationRequests}
+      registrationLoadError={registrationLoadError ?? orphanSignupError}
+      orphanSignups={orphanSignups}
       totalVehicleCount={totalVehicleCount}
       pendingVehicleCount={pendingVehicleCount}
       pendingVisitorCount={pendingVisitorCount}
