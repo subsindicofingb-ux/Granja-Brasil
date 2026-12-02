@@ -59,7 +59,7 @@ async function loadWaterMeterPanels(
     name: formatCondominiumDisplayName(condominium.name, condominium.slug),
     slug: condominium.slug,
   }));
-  const result = await listWaterMeterCondominiumPanels(sources);
+  const result = await listWaterMeterCondominiumPanels(sources, { serviceRole: true });
 
   if (result.ok) {
     return result.data;

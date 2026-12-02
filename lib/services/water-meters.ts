@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   computeAverageDailyConsumption,
@@ -36,12 +37,20 @@ type ReadingRow = {
   created_at: string;
 };
 
-async function getAuthorMap(profileIds: string[]) {
+async function getWaterMeterReader(serviceRole: boolean) {
+  if (serviceRole) {
+    return createAdminClient();
+  }
+
+  return createClient();
+}
+
+async function getAuthorMap(profileIds: string[], serviceRole = false) {
   if (profileIds.length === 0) {
     return new Map<string, { id: string; full_name: string }>();
   }
 
-  const supabase = await createClient();
+  const supabase = await getWaterMeterReader(serviceRole);
   const { data } = await supabase
     .from("profiles")
     .select("id, full_name")
@@ -163,8 +172,9 @@ async function syncWaterMeterAlertForReading(
 export async function listWaterMeterReadings(
   condominiumId: string,
   limit = 30,
+  serviceRole = false,
 ): Promise<ServiceResult<WaterMeterReading[]>> {
-  const supabase = await createClient();
+  const supabase = await getWaterMeterReader(serviceRole);
 
   const { data, error } = await supabase
     .from("water_meter_readings")
@@ -178,7 +188,10 @@ export async function listWaterMeterReadings(
   }
 
   const rows = (data as ReadingRow[] | null) ?? [];
-  const authorMap = await getAuthorMap([...new Set(rows.map((row) => row.created_by))]);
+  const authorMap = await getAuthorMap(
+    [...new Set(rows.map((row) => row.created_by))],
+    serviceRole,
+  );
 
   return serviceOk(
     rows.map((row) => mapReadingRow(row, authorMap.get(row.created_by) ?? null)),
@@ -187,8 +200,9 @@ export async function listWaterMeterReadings(
 
 export async function getLatestWaterMeterAlert(
   condominiumId: string,
+  serviceRole = false,
 ): Promise<ServiceResult<WaterMeterAlert | null>> {
-  const supabase = await createClient();
+  const supabase = await getWaterMeterReader(serviceRole);
 
   const { data, error } = await supabase
     .from("water_meter_alerts")
@@ -221,10 +235,11 @@ export async function getLatestWaterMeterAlert(
 
 export async function getWaterMeterDashboardSummary(
   condominiumId: string,
+  serviceRole = false,
 ): Promise<ServiceResult<WaterMeterDashboardSummary>> {
   const [readingsResult, alertResult] = await Promise.all([
-    listWaterMeterReadings(condominiumId, 30),
-    getLatestWaterMeterAlert(condominiumId),
+    listWaterMeterReadings(condominiumId, 30, serviceRole),
+    getLatestWaterMeterAlert(condominiumId, serviceRole),
   ]);
 
   if (!readingsResult.ok) {
@@ -257,11 +272,13 @@ export async function getWaterMeterDashboardSummary(
 
 export async function listWaterMeterCondominiumPanels(
   condominiums: Array<{ id: string; name: string; slug: string }>,
+  options?: { serviceRole?: boolean },
 ): Promise<ServiceResult<WaterMeterCondominiumPanel[]>> {
+  const serviceRole = options?.serviceRole ?? false;
   const results = await Promise.all(
     condominiums.map(async (condominium) => ({
       condominium,
-      summaryResult: await getWaterMeterDashboardSummary(condominium.id),
+      summaryResult: await getWaterMeterDashboardSummary(condominium.id, serviceRole),
     })),
   );
 
@@ -285,13 +302,14 @@ export async function createWaterMeterReading(input: {
   readingDate: string;
   readingValue: number;
   createdBy: string;
+  serviceRole?: boolean;
 }): Promise<
   ServiceResult<{
     reading: WaterMeterReading;
     alert: WaterMeterAlert | null;
   }>
 > {
-  const supabase = await createClient();
+  const supabase = await getWaterMeterReader(input.serviceRole ?? false);
 
   const { data: previousRow, error: previousError } = await supabase
     .from("water_meter_readings")
@@ -346,7 +364,7 @@ export async function createWaterMeterReading(input: {
     return serviceError(mapSupabaseError(error));
   }
 
-  const authorMap = await getAuthorMap([input.createdBy]);
+  const authorMap = await getAuthorMap([input.createdBy], input.serviceRole ?? false);
   const reading = mapReadingRow(data as ReadingRow, authorMap.get(input.createdBy) ?? null);
 
   if (nextRow) {
@@ -382,8 +400,9 @@ export async function updateWaterMeterReading(input: {
   condominiumId: string;
   readingId: string;
   readingValue: number;
+  serviceRole?: boolean;
 }): Promise<ServiceResult<{ reading: WaterMeterReading; alert: WaterMeterAlert | null }>> {
-  const supabase = await createClient();
+  const supabase = await getWaterMeterReader(input.serviceRole ?? false);
 
   const { data: current, error: fetchError } = await supabase
     .from("water_meter_readings")
@@ -452,7 +471,7 @@ export async function updateWaterMeterReading(input: {
     return serviceError(mapSupabaseError(updateError));
   }
 
-  const authorMap = await getAuthorMap([updated.created_by]);
+  const authorMap = await getAuthorMap([updated.created_by], input.serviceRole ?? false);
   const reading = mapReadingRow(updated as ReadingRow, authorMap.get(updated.created_by) ?? null);
 
   if (nextRow) {

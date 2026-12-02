@@ -62,6 +62,7 @@ export async function createWaterMeterReadingAction(
     readingDate: parsed.data.reading_date,
     readingValue: parsed.data.reading_value,
     createdBy: access.profile.id,
+    serviceRole: true,
   });
 
   if (!result.ok) {
@@ -144,6 +145,7 @@ export async function updateWaterMeterReadingAction(
     condominiumId,
     readingId: parsed.data.reading_id,
     readingValue: parsed.data.reading_value,
+    serviceRole: true,
   });
 
   if (!result.ok) {

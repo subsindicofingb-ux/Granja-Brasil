@@ -36,7 +36,9 @@ export function WaterMeterCondoSection({
 
       <Card className={summary.activeAlert ? "border-red-300 bg-red-50/30" : undefined}>
         <CardHeader>
-          <CardTitle className="text-base">Resumo</CardTitle>
+          <CardTitle className="text-base">
+            {showCondominiumName ? `Resumo · ${panel.condominiumName}` : "Resumo"}
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4 text-sm sm:grid-cols-3">
           <div>
@@ -66,7 +68,11 @@ export function WaterMeterCondoSection({
       {canManage && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Registrar leitura</CardTitle>
+            <CardTitle className="text-base">
+              {showCondominiumName
+                ? `Registrar leitura · ${panel.condominiumName}`
+                : "Registrar leitura"}
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <WaterMeterReadingForm
@@ -77,6 +83,13 @@ export function WaterMeterCondoSection({
             />
           </CardContent>
         </Card>
+      )}
+
+      {summary.recentReadings.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nenhuma leitura registrada
+          {showCondominiumName ? ` em ${panel.condominiumName}` : ""}.
+        </p>
       )}
 
       {summary.recentReadings.length > 0 && (

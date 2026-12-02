@@ -59,6 +59,7 @@ export default async function WaterMetersPage({
       name: formatCondominiumDisplayName(condominium.name, condominium.slug),
       slug: condominium.slug,
     })),
+    { serviceRole: true },
   );
 
   if (!panelsResult.ok) {
