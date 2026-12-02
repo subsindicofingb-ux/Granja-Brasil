@@ -17,7 +17,7 @@ export const DOORMAN_BLOCKS: DoormanBlockDefinition[] = [
   {
     id: "manacas-mangabeiras",
     label: "Manacás e Mangabeiras",
-    slugPatterns: ["manaca", "mangabeira"],
+    slugPatterns: ["manaca", "manca", "mangabeira"],
     namePatterns: ["manac", "mangabeir"],
   },
   {

@@ -16,6 +16,8 @@ interface ResidentFiltersProps {
   selectedCondominiumSlug?: string;
   condominiumNamesById?: Record<string, string>;
   searchQuery?: string;
+  condominiumFilterLabel?: string;
+  condominiumFilterAllLabel?: string;
 }
 
 export function ResidentFilters({
@@ -28,6 +30,8 @@ export function ResidentFilters({
   selectedCondominiumSlug,
   condominiumNamesById,
   searchQuery,
+  condominiumFilterLabel = "Condomínio",
+  condominiumFilterAllLabel = "Todos os condomínios",
 }: ResidentFiltersProps) {
   const basePath = `/app/${condoSlug}/residents`;
   const useCondominiumFilter = Boolean(condominiums?.length);
@@ -63,14 +67,14 @@ export function ResidentFilters({
       </div>
       {useCondominiumFilter ? (
         <div className="space-y-2">
-          <Label htmlFor="condominium">Condomínio</Label>
+          <Label htmlFor="condominium">{condominiumFilterLabel}</Label>
           <select
             id="condominium"
             name="condominium"
             defaultValue={selectedCondominiumSlug ?? ""}
             className="flex h-9 min-w-[220px] rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           >
-            <option value="">Todos os condomínios</option>
+            <option value="">{condominiumFilterAllLabel}</option>
             {condominiums?.map((condominium) => (
               <option key={condominium.id} value={condominium.slug}>
                 {formatCondominiumDisplayName(condominium.name, condominium.slug)}

@@ -295,7 +295,7 @@ export async function listRecentAnnouncementsByCondominium(
     .lte("published_at", filters.nowIso)
     .or(filters.expires_or)
     .order("published_at", { ascending: false })
-    .limit(limit * 4);
+    .limit(Math.max(limit * 20, 100));
 
   if (error) {
     return serviceError(mapSupabaseError(error));

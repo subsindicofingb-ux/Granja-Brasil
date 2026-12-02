@@ -33,6 +33,27 @@ export function formatUnitWithTower(unit: {
   return `${unit.tower.name} · Apto ${unit.number}${blockSuffix}`;
 }
 
+const GENERIC_TOWER_NAMES = new Set(["unidade", "unidades", "torre", "torres"]);
+
+export function isGenericTowerName(name: string): boolean {
+  const normalized = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+
+  return GENERIC_TOWER_NAMES.has(normalized);
+}
+
+/** Em blocos com torre genérica, o nome do prédio é a torre (Manacás, Mangabeiras). */
+export function towerNameInBlock(towerName: string, condominiumName: string): string {
+  if (!condominiumName.trim() || condominiumName === "—") {
+    return towerName;
+  }
+
+  return isGenericTowerName(towerName) ? condominiumName : towerName;
+}
+
 export function formatUnitOptionLabel(
   unit: {
     number: string;
@@ -41,8 +62,15 @@ export function formatUnitOptionLabel(
   },
   condominiumNamesById?: Record<string, string>,
 ): string {
-  const unitLabel = formatUnitWithTower(unit);
   const condominiumName = condominiumNamesById?.[unit.tower.condominium_id];
+  const towerName = condominiumName
+    ? towerNameInBlock(unit.tower.name, condominiumName)
+    : unit.tower.name;
+  const unitLabel = formatUnitWithTower({ ...unit, tower: { name: towerName } });
 
-  return condominiumName ? `${condominiumName} · ${unitLabel}` : unitLabel;
+  if (condominiumName && towerName !== condominiumName) {
+    return `${condominiumName} · ${unitLabel}`;
+  }
+
+  return unitLabel;
 }

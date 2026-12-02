@@ -34,7 +34,7 @@ async function AnnouncementsHeader({ condoSlug }: { condoSlug: string }) {
         isResident
           ? "Comunicados do condomínio e as respostas das suas mensagens."
           : isDoorman
-            ? "Comunicados oficiais do condomínio."
+            ? "Mensagens que a portaria enviou e recados dirigidos a ela."
           : canContactGranja
             ? "Comunicados com moradores, mensagens recebidas e conversas com a Granja Brasil."
             : "Comunicados do condomínio para moradores e portaria."

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { requireCondoAccess } from "@/lib/auth/access";
+import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
+import { towerNameInBlock } from "@/lib/residents/labels";
 import { listTowersByCondominium } from "@/lib/services/towers";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { EmptyState, PageHeader } from "@/components/shared/page-shell";
@@ -19,13 +21,41 @@ interface TowersPageProps {
 
 async function TowersContent({ condoSlug }: { condoSlug: string }) {
   const access = await requireCondoAccess(condoSlug);
-  const result = await listTowersByCondominium(access.condominium.id);
+  const panelResult = await resolveDoormanOperationalPanel(condoSlug);
 
-  if (!result.ok) {
-    return <ErrorAlert message={result.error} />;
+  if (!panelResult.ok) {
+    return <ErrorAlert message={panelResult.error} />;
   }
 
-  const towers = result.data;
+  const blockPanel = panelResult.data.mode === "block" ? panelResult.data.panel : null;
+  let towers: Array<{ id: string; name: string; floors: number | null; condoSlug: string }>;
+
+  if (blockPanel) {
+    const slugById = Object.fromEntries(
+      blockPanel.condominiums.map((condominium) => [condominium.id, condominium.slug]),
+    );
+    towers = blockPanel.towers.map((tower) => ({
+      id: tower.id,
+      floors: tower.floors,
+      condoSlug: slugById[tower.condominium_id] ?? condoSlug,
+      name: towerNameInBlock(
+        tower.name,
+        blockPanel.condominiumNamesById[tower.condominium_id] ?? tower.name,
+      ),
+    }));
+  } else {
+    const result = await listTowersByCondominium(access.condominium.id);
+    if (!result.ok) {
+      return <ErrorAlert message={result.error} />;
+    }
+
+    towers = result.data.map((tower) => ({
+      id: tower.id,
+      name: tower.name,
+      floors: tower.floors,
+      condoSlug,
+    }));
+  }
 
   if (towers.length === 0) {
     return (
@@ -53,7 +83,7 @@ async function TowersContent({ condoSlug }: { condoSlug: string }) {
           <p className="min-w-0 text-base font-semibold leading-snug">{tower.name}</p>
           <MobileRecordRow label="Andares">{tower.floors}</MobileRecordRow>
           <Button className="mt-1 w-full min-h-11" variant="outline" asChild>
-            <Link href={`/app/${condoSlug}/towers/${tower.id}`}>
+            <Link href={`/app/${tower.condoSlug}/towers/${tower.id}`}>
               {access.permissions.canManageStructure ? "Editar" : "Detalhes"}
             </Link>
           </Button>
@@ -76,7 +106,7 @@ async function TowersContent({ condoSlug }: { condoSlug: string }) {
                   <td className="px-4 py-3 text-muted-foreground">{tower.floors}</td>
                   <td className="px-4 py-3 text-right">
                     <Button variant="ghost" size="sm" asChild>
-                      <Link href={`/app/${condoSlug}/towers/${tower.id}`}>
+                      <Link href={`/app/${tower.condoSlug}/towers/${tower.id}`}>
                         {access.permissions.canManageStructure ? "Editar" : "Detalhes"}
                       </Link>
                     </Button>

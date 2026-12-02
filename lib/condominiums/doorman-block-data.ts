@@ -9,10 +9,18 @@ import type { UnitWithTower } from "@/lib/services/units";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 
+export type BlockTowerRecord = {
+  id: string;
+  name: string;
+  floors: number | null;
+  condominium_id: string;
+};
+
 export type DoormanBlockPanelData = {
   block: DoormanBlockDefinition;
   condominiums: CondominiumRecord[];
   units: UnitWithTower[];
+  towers: BlockTowerRecord[];
   condominiumNamesById: Record<string, string>;
 };
 
@@ -110,6 +118,17 @@ export async function loadDoormanBlockPanelData(
     }
 
     const units = ((unitRows as UnitRow[] | null) ?? []).map(mapUnitRow);
+    const { data: towerRows, error: towersError } = await admin
+      .from("towers")
+      .select("id, name, floors, condominium_id")
+      .in("condominium_id", condominiumIds)
+      .order("name", { ascending: true });
+
+    if (towersError) {
+      return serviceError(mapSupabaseError(towersError));
+    }
+
+    const towers = (towerRows ?? []) as BlockTowerRecord[];
     const condominiumNamesById = Object.fromEntries(
       condominiums.map((condominium) => [
         condominium.id,
@@ -121,6 +140,7 @@ export async function loadDoormanBlockPanelData(
       block,
       condominiums,
       units,
+      towers,
       condominiumNamesById,
     });
   } catch (error) {

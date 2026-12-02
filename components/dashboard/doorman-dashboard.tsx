@@ -205,7 +205,7 @@ export function DoormanDashboard({
             ? "Correspondências nos condomínios e hidrômetros da Granja."
             : blockLabel
               ? "Leituras de água das torres nesta mesma tela."
-              : "Reservas, avisos, correspondências e leitura de hidrômetros."}
+              : "Reservas, correspondências e leitura de hidrômetros."}
         </p>
 
         <div className="mt-4 grid grid-cols-2 gap-3">

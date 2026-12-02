@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { requireCondoAccess } from "@/lib/auth/access";
 import { canManageInCategory } from "@/lib/auth/permission-matrix";
 import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
+import { towerNameInBlock } from "@/lib/residents/labels";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
 import { ROLES, DEMO_CONDO_SLUG } from "@/lib/constants";
 import {
@@ -231,20 +232,17 @@ async function UnitsContent({
       : panel.units;
     const getCondominiumLabel = (unit: (typeof panel.units)[number]) =>
       panel.condominiumNamesById[unit.tower.condominium_id] ?? "—";
-    const units =
-      selectedSort === "block_asc" || selectedSort === "block_desc"
-        ? [...filteredUnits].sort((left, right) => {
-            const direction = selectedSort === "block_desc" ? -1 : 1;
-            const collator = new Intl.Collator("pt-BR", {
-              numeric: true,
-              sensitivity: "base",
-            });
-            const byCondo =
-              collator.compare(getCondominiumLabel(left), getCondominiumLabel(right)) *
-              direction;
-            return byCondo === 0 ? collator.compare(left.number, right.number) : byCondo;
-          })
-        : sortUnits(filteredUnits, selectedSort, getCondominiumLabel);
+    const unitsAsTowers = filteredUnits.map((unit) => {
+      const condominiumName = getCondominiumLabel(unit);
+      return {
+        ...unit,
+        tower: {
+          ...unit.tower,
+          name: towerNameInBlock(unit.tower.name, condominiumName),
+        },
+      };
+    });
+    const units = sortUnits(unitsAsTowers, selectedSort, getCondominiumLabel);
     const canManageStructure = canManageInCategory(access, "structure");
 
     const getUnitCondoSlug = (unit: (typeof panel.units)[number]) =>
@@ -260,6 +258,8 @@ async function UnitsContent({
           selectedSort={selectedSort}
           defaultSort={defaultSort}
           showCondominiumSort
+          filterLabel="Filtrar torre"
+          filterAllLabel="Todas as torres"
         />
 
         {units.length === 0 ? (
@@ -274,8 +274,8 @@ async function UnitsContent({
             }
             description={
               filteredCondominium
-                ? "Não há unidades para o bloco selecionado."
-                : `Não há unidades nos condomínios do bloco ${panel.block.label}.`
+                ? "Não há unidades para a torre selecionada."
+                : `Não há unidades nas torres de ${panel.block.label}.`
             }
             action={
               canManageStructure ? (
@@ -299,7 +299,7 @@ async function UnitsContent({
             condoSlug={condoSlug}
             canManageStructure={canManageStructure}
             getUnitCondoSlug={getUnitCondoSlug}
-            getBlockLabel={getCondominiumLabel}
+            getBlockLabel={(unit) => unit.block ?? "—"}
             summaryMode="total"
           />
         )}

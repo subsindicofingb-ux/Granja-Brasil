@@ -12,6 +12,8 @@ interface UnitsListControlsProps {
   condominiums?: CondominiumRecord[];
   selectedCondominiumSlug?: string;
   showCondominiumSort?: boolean;
+  filterLabel?: string;
+  filterAllLabel?: string;
 }
 
 export function UnitsListControls({
@@ -21,6 +23,8 @@ export function UnitsListControls({
   condominiums,
   selectedCondominiumSlug,
   showCondominiumSort = false,
+  filterLabel = "Filtrar Condomínio",
+  filterAllLabel = "Todos os condomínios",
 }: UnitsListControlsProps) {
   const basePath = `/app/${condoSlug}/units`;
   const hasFilters = Boolean(selectedCondominiumSlug || selectedSort !== defaultSort);
@@ -32,14 +36,14 @@ export function UnitsListControls({
     <form method="get" className="flex flex-wrap items-end gap-3">
       {condominiums && condominiums.length > 0 && (
         <div className="space-y-2">
-          <Label htmlFor="condominium">Filtrar Condomínio</Label>
+          <Label htmlFor="condominium">{filterLabel}</Label>
           <select
             id="condominium"
             name="condominium"
             defaultValue={selectedCondominiumSlug ?? ""}
             className="flex h-9 min-w-[220px] rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           >
-            <option value="">Todos os condomínios</option>
+            <option value="">{filterAllLabel}</option>
             {condominiums.map((condominium) => (
               <option key={condominium.id} value={condominium.slug}>
                 {formatCondominiumDisplayName(condominium.name, condominium.slug)}

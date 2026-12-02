@@ -298,12 +298,14 @@ async function ResidentsContent({
           selectedCondominiumSlug={selectedCondominiumSlug}
           selectedUnitId={unitId}
           searchQuery={searchQuery}
+          condominiumFilterLabel="Torre"
+          condominiumFilterAllLabel="Todas as torres"
         />
 
         {panel.units.length === 0 ? (
           <EmptyState
             title="Nenhuma unidade cadastrada"
-            description="Não há unidades nos condomínios deste bloco."
+            description="Não há unidades nas torres deste condomínio."
           />
         ) : residents.length === 0 ? (
           <EmptyState
