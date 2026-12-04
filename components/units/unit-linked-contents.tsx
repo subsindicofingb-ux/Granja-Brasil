@@ -5,7 +5,9 @@ import type { Role } from "@/lib/constants";
 import type { RolePermissions } from "@/lib/auth/roles";
 import { isUnitOccupantType } from "@/lib/occupancy/occupant";
 import { getResidentTypeLabel } from "@/lib/residents/labels";
+import { AssignResidentRoleButton } from "@/components/units/assign-resident-role-button";
 import { EndOccupancyForm } from "@/components/units/end-occupancy-form";
+import type { ResidentWithUnit } from "@/lib/services/residents";
 import { listResidentsByCondominium } from "@/lib/services/residents";
 import { listVehiclesByCondominium } from "@/lib/services/vehicles";
 import { listVisitorAuthorizationsByUnit } from "@/lib/services/visitor-authorizations";
@@ -45,9 +47,62 @@ function PersonContact({
   }
 
   return (
-    <div className="space-y-1 text-sm text-muted-foreground">
-      {phone ? <p>{phone}</p> : null}
-      {email ? <p>{email}</p> : null}
+    <div className="space-y-2 text-sm">
+      {phone ? (
+        <p>
+          <span className="block text-xs text-muted-foreground">Telefone</span>
+          <span>{phone}</span>
+        </p>
+      ) : null}
+      {email ? (
+        <p>
+          <span className="block text-xs text-muted-foreground">E-mail</span>
+          <span>{email}</span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function ExistingCadastroChoices({
+  condoSlug,
+  people,
+  role,
+  label,
+  hint,
+}: {
+  condoSlug: string;
+  people: ResidentWithUnit[];
+  role: "owner" | "tenant";
+  label: string;
+  hint: string;
+}) {
+  if (people.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-2 rounded-lg border border-dashed p-3">
+      <p className="text-sm">{hint}</p>
+      {people.map((person) => (
+        <div
+          key={person.id}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/40 px-3 py-2"
+        >
+          <div>
+            <p className="text-sm font-medium">{person.full_name}</p>
+            <p className="text-xs text-muted-foreground">
+              {person.phone ?? person.email ?? "Sem contato"}
+            </p>
+          </div>
+          <AssignResidentRoleButton
+            condoSlug={condoSlug}
+            residentId={person.id}
+            role={role}
+            label={label}
+          />
+        </div>
+      ))}
     </div>
   );
 }
@@ -119,17 +174,28 @@ export async function UnitLinkedContents({
               <Button size="sm" asChild>
                 <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=owner`}>
                   <Plus className="h-4 w-4" />
-                  Novo
+                  Cadastrar
                 </Link>
               </Button>
             )}
           </CardHeader>
           <CardContent className="space-y-3">
             {owners.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhum proprietário nesta unidade.</p>
+              <>
+                <p className="text-sm text-muted-foreground">Nenhum proprietário nesta unidade.</p>
+                {canEndOccupancy && (
+                  <ExistingCadastroChoices
+                    condoSlug={condoSlug}
+                    people={otherResidents}
+                    role="owner"
+                    label="Definir como proprietário"
+                    hint="Use um morador que já está no cadastro. Ele deixa de aparecer como morador e passa a ser o proprietário."
+                  />
+                )}
+              </>
             ) : (
               owners.map((resident) => (
-                <div key={resident.id} className="rounded-lg border p-4">
+                <div key={resident.id} className="rounded-lg border bg-muted/30 p-4">
                   <p className="font-semibold">{resident.full_name}</p>
                   <div className="mt-2">
                     <PersonContact email={resident.email} phone={resident.phone} />
@@ -166,16 +232,27 @@ export async function UnitLinkedContents({
               <Button size="sm" asChild>
                 <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=tenant`}>
                   <Plus className="h-4 w-4" />
-                  Novo
+                  Cadastrar
                 </Link>
               </Button>
             )}
           </CardHeader>
           <CardContent className="space-y-3">
             {tenants.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nenhum {tenantLabel.toLowerCase()} nesta unidade.
-              </p>
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Nenhum {tenantLabel.toLowerCase()} nesta unidade. O proprietário não muda.
+                </p>
+                {canEndOccupancy && (
+                  <ExistingCadastroChoices
+                    condoSlug={condoSlug}
+                    people={otherResidents}
+                    role="tenant"
+                    label={`Definir como ${tenantLabel.toLowerCase()}`}
+                    hint={`Use um morador que já está no cadastro. Ele passa a ser ${tenantLabel.toLowerCase()} e o proprietário continua o mesmo.`}
+                  />
+                )}
+              </>
             ) : (
               tenants.map((resident) => (
                 <div key={resident.id} className="rounded-lg border p-4">
@@ -205,48 +282,82 @@ export async function UnitLinkedContents({
         </Card>
       )}
 
-      {canViewResidents && otherResidents.length > 0 && (
+      {canViewResidents && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
-            <CardTitle className="text-base">
-              {commercial ? "Outras pessoas" : "Demais moradores"}
-            </CardTitle>
+            <CardTitle className="text-base">{commercial ? "Outras pessoas" : "Moradores"}</CardTitle>
+            {permissions.canManageResidents && (
+              <Button size="sm" asChild>
+                <Link
+                  href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=${commercial ? "employee" : "dependent"}`}
+                >
+                  <Plus className="h-4 w-4" />
+                  Cadastrar
+                </Link>
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
-            <div className="overflow-hidden rounded-lg border">
-              <table className="w-full text-sm">
-                <thead className="border-b bg-muted/40">
-                  <tr>
-                    <th className="px-3 py-2 text-left font-medium">Nome</th>
-                    <th className="px-3 py-2 text-left font-medium">Tipo</th>
-                    <th className="px-3 py-2 text-left font-medium">Contato</th>
-                    <th className="px-3 py-2 text-right font-medium">Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {otherResidents.map((resident) => (
-                    <tr key={resident.id} className="border-b last:border-0">
-                      <td className="px-3 py-2 font-medium">{resident.full_name}</td>
-                      <td className="px-3 py-2">
-                        <Badge className="border bg-background">
-                          {getResidentTypeLabel(resident.type, { commercial })}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-2 text-muted-foreground">
-                        {resident.phone ?? resident.email ?? "—"}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                            {permissions.canManageResidents ? "Editar" : "Detalhes"}
-                          </Link>
-                        </Button>
-                      </td>
+            {otherResidents.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {commercial
+                  ? "Nenhuma outra pessoa nesta unidade."
+                  : "Nenhum morador além do proprietário e do inquilino."}
+              </p>
+            ) : (
+              <div className="overflow-hidden rounded-lg border">
+                <table className="w-full text-sm">
+                  <thead className="border-b bg-muted/40">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Nome</th>
+                      <th className="px-3 py-2 text-left font-medium">Tipo</th>
+                      <th className="px-3 py-2 text-left font-medium">Contato</th>
+                      <th className="px-3 py-2 text-right font-medium">Ações</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {otherResidents.map((resident) => (
+                      <tr key={resident.id} className="border-b last:border-0">
+                        <td className="px-3 py-2 font-medium">{resident.full_name}</td>
+                        <td className="px-3 py-2">
+                          <Badge className="border bg-background">
+                            {getResidentTypeLabel(resident.type, { commercial })}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-muted-foreground">
+                          {resident.phone ?? resident.email ?? "—"}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {canEndOccupancy && (
+                              <>
+                                <AssignResidentRoleButton
+                                  condoSlug={condoSlug}
+                                  residentId={resident.id}
+                                  role="owner"
+                                  label="Proprietário"
+                                />
+                                <AssignResidentRoleButton
+                                  condoSlug={condoSlug}
+                                  residentId={resident.id}
+                                  role="tenant"
+                                  label={tenantLabel}
+                                />
+                              </>
+                            )}
+                            <Button variant="ghost" size="sm" asChild>
+                              <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
+                                {permissions.canManageResidents ? "Editar" : "Detalhes"}
+                              </Link>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

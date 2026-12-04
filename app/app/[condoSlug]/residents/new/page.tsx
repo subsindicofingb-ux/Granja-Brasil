@@ -36,12 +36,16 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
     { redirectTo: `/app/${condoSlug}/residents` },
   );
   const commercial = isCommercialCondominium(access.condominium);
-  const requestedType = (["employee", "owner", "tenant"] as const).includes(
-    type as "employee" | "owner" | "tenant",
-  )
+  const requestedType = (
+    ["employee", "owner", "tenant", "dependent", "responsible"] as const
+  ).includes(type as "employee" | "owner" | "tenant" | "dependent" | "responsible")
     ? (type as ResidentType)
     : undefined;
-  const commercialType = commercial ? (requestedType ?? "employee") : undefined;
+  const commercialType = commercial
+    ? requestedType === "owner" || requestedType === "tenant" || requestedType === "employee"
+      ? requestedType
+      : "employee"
+    : undefined;
 
   if (isGeneralCondo) {
     const panelResult = await loadGeneralCondoPanelData({
