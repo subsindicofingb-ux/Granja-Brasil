@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { reviewRegistrationRequestAction } from "@/lib/actions/registration-requests";
 import { getMemberRoleLabel } from "@/lib/auth/member-roles";
 import {
-  getRegistrationProfileTypeLabel,
+  getRegistrationIdentityLabel,
   getRegistrationRequestStatusBadgeClass,
   REGISTRATION_REQUEST_STATUS_LABELS,
 } from "@/lib/registrations/labels";
@@ -258,7 +258,9 @@ export function RegistrationRequestList({
             )}
             <div>
               <dt className="text-muted-foreground">Você é</dt>
-              <dd>{getRegistrationProfileTypeLabel(request.profile_type)}</dd>
+              <dd>
+                {getRegistrationIdentityLabel(request.profile_type, request.resident_type)}
+              </dd>
             </div>
             <div>
               <dt className="text-muted-foreground">Unidade</dt>

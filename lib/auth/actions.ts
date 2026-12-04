@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import type { Role } from "@/lib/constants";
-import { REGISTRATION_PROFILE_TYPES, ROLES } from "@/lib/constants";
+import { REGISTRATION_PROFILE_TYPES, RESIDENT_TYPES, ROLES, type ResidentType } from "@/lib/constants";
 import { clearActiveCondoSlug } from "@/lib/auth/active-condo";
 import { clearPendingPasswordReset, setPendingPasswordReset } from "@/lib/auth/password-reset";
 import { requireCondoAccess } from "@/lib/auth/access";
@@ -442,7 +442,19 @@ export async function signUpAction(
   const password = String(formData.get("password") ?? "");
   const condominiumId = String(formData.get("condominium_id") ?? "").trim();
   const condominiumSlug = String(formData.get("condominium_slug") ?? "").trim();
-  const profileType = String(formData.get("profile_type") ?? "").trim();
+  const signupRole = String(formData.get("profile_type") ?? "").trim();
+  const profileType =
+    signupRole === RESIDENT_TYPES.OWNER || signupRole === RESIDENT_TYPES.TENANT
+      ? REGISTRATION_PROFILE_TYPES.RESIDENT
+      : signupRole;
+  const signupResidentType: ResidentType | undefined =
+    signupRole === RESIDENT_TYPES.OWNER
+      ? RESIDENT_TYPES.OWNER
+      : signupRole === RESIDENT_TYPES.TENANT
+        ? RESIDENT_TYPES.TENANT
+        : signupRole === REGISTRATION_PROFILE_TYPES.RESIDENT
+          ? RESIDENT_TYPES.DEPENDENT
+          : undefined;
   const unitId = String(formData.get("unit_id") ?? "").trim();
   const unitNumber = String(formData.get("unit_number") ?? "").trim();
   const phone = String(formData.get("phone") ?? "").trim();
@@ -670,6 +682,7 @@ export async function signUpAction(
       )
         ? preQualification.data.unit_number || undefined
         : undefined,
+      residentType: signupResidentType,
     });
 
     const pendingAlreadyExists =

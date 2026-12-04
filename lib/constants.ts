@@ -190,6 +190,12 @@ export const NAV_ITEMS: NavItem[] = [
       permissions.canManageResidents || permissions.canConsultResidents,
   },
   {
+    label: "Funcionários",
+    href: "employees",
+    icon: "Users",
+    visible: ({ role }) => role === ROLES.RESIDENT,
+  },
+  {
     label: "Veículos",
     href: "vehicles",
     icon: "Car",

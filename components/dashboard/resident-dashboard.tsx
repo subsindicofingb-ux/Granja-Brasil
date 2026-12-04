@@ -9,6 +9,7 @@ import {
   Bell,
   Package,
   UserCheck,
+  Users,
 } from "lucide-react";
 import type { AnnouncementWithDetails } from "@/lib/announcements/types";
 import type { CorrespondenceNotice } from "@/lib/correspondence/types";
@@ -169,6 +170,14 @@ export function ResidentDashboard({
       accent: "border-red-300 bg-red-50 text-red-950 hover:border-red-400 hover:bg-red-100/80",
     });
   }
+
+  quickActions.push({
+    title: "Funcionários",
+    description: "Cadastrar, editar ou excluir da sua unidade",
+    href: `${base}/employees`,
+    icon: Users,
+    accent: "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-300 hover:bg-amber-100/80",
+  });
 
   if (permissions.canViewUnitVehicles) {
     quickActions.push({

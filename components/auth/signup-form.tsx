@@ -8,7 +8,7 @@ import { listSignupUnitsAction } from "@/lib/actions/signup-units";
 import { signUpAction } from "@/lib/auth/actions";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { REGISTRATION_PROFILE_TYPES, type RegistrationProfileType } from "@/lib/constants";
-import { REGISTRATION_PROFILE_TYPE_OPTIONS } from "@/lib/registrations/labels";
+import { SIGNUP_ROLE_OPTIONS } from "@/lib/registrations/labels";
 import { requiresRegistrationUnit } from "@/lib/registrations/profile-type";
 import type { PublicCondominiumOption } from "@/lib/services/registration-requests";
 import type { PublicUnitOption } from "@/lib/services/registration-requests";
@@ -45,7 +45,7 @@ export function SignUpForm({ condominiums, oauthUser = null }: SignUpFormProps) 
   const [phoneNational, setPhoneNational] = useState("");
   const [selectedCondoId, setSelectedCondoId] = useState("");
   const [selectedUnitId, setSelectedUnitId] = useState("");
-  const [selectedProfileType, setSelectedProfileType] = useState<RegistrationProfileType>(
+  const [selectedProfileType, setSelectedProfileType] = useState<string>(
     REGISTRATION_PROFILE_TYPES.RESIDENT,
   );
   const [units, setUnits] = useState<PublicUnitOption[]>([]);
@@ -63,7 +63,10 @@ export function SignUpForm({ condominiums, oauthUser = null }: SignUpFormProps) 
     [condominiums, selectedCondoId],
   );
   const isGeneralCondo = selectedCondo ? isGeneralCondominium(selectedCondo.slug) : false;
-  const requiresUnit = requiresRegistrationUnit(selectedProfileType);
+  const requiresUnit =
+    selectedProfileType === "owner" ||
+    selectedProfileType === "tenant" ||
+    requiresRegistrationUnit(selectedProfileType as RegistrationProfileType);
 
   useEffect(() => {
     if (state.redirectTo) {
@@ -252,12 +255,10 @@ export function SignUpForm({ condominiums, oauthUser = null }: SignUpFormProps) 
             id="profile_type"
             className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
             value={selectedProfileType}
-            onChange={(event) =>
-              setSelectedProfileType(event.target.value as RegistrationProfileType)
-            }
+            onChange={(event) => setSelectedProfileType(event.target.value)}
             required
           >
-            {REGISTRATION_PROFILE_TYPE_OPTIONS.map((option) => (
+            {SIGNUP_ROLE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>

@@ -207,6 +207,7 @@ export async function createResident(input: {
   phone: string | null;
   photoUrl: string | null;
   type: ResidentType;
+  useAdmin?: boolean;
 }): Promise<ServiceResult<ResidentWithUnit>> {
   const unitCheck = await assertUnitInCondominium(input.unitId, input.condominiumId);
   if (!unitCheck.ok) {
@@ -226,7 +227,7 @@ export async function createResident(input: {
     return serviceError(uniqueCheck.error ?? "E-mail ou telefone já cadastrado nesta unidade.");
   }
 
-  const supabase = await createClient();
+  const supabase = input.useAdmin ? createAdminClient() : await createClient();
 
   const { data, error } = await supabase
     .from("residents")
@@ -258,6 +259,7 @@ export async function updateResident(input: {
   phone: string | null;
   photoUrl: string | null;
   type: ResidentType;
+  useAdmin?: boolean;
 }): Promise<ServiceResult<ResidentWithUnit>> {
   const unitCheck = await assertUnitInCondominium(input.unitId, input.condominiumId);
   if (!unitCheck.ok) {
@@ -278,7 +280,7 @@ export async function updateResident(input: {
     return serviceError(uniqueCheck.error ?? "E-mail ou telefone já cadastrado nesta unidade.");
   }
 
-  const supabase = await createClient();
+  const supabase = input.useAdmin ? createAdminClient() : await createClient();
 
   const { data, error } = await supabase
     .from("residents")
@@ -342,11 +344,13 @@ export async function updateResidentPhoto(input: {
 export async function deleteResident(input: {
   residentId: string;
   condominiumId?: string;
+  useAdmin?: boolean;
 }): Promise<ServiceResult<{ removed: number; controlIdErrors: string[] }>> {
-  const supabase = await createClient();
+  const supabase = input.useAdmin ? createAdminClient() : await createClient();
 
   const residentResult = await getResidentById(input.residentId, {
     condominiumId: input.condominiumId,
+    useAdmin: input.useAdmin,
   });
 
   if (!residentResult.ok) {

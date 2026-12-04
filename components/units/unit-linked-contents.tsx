@@ -298,11 +298,19 @@ export async function UnitLinkedContents({
             )}
           </CardHeader>
           <CardContent>
+            {tenants.length > 0 && !commercial ? (
+              <p className="mb-3 text-sm text-muted-foreground">
+                O proprietário não mora nesta unidade. Aqui ficam os moradores que acompanham o
+                inquilino.
+              </p>
+            ) : null}
             {otherResidents.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {commercial
                   ? "Nenhuma outra pessoa nesta unidade."
-                  : "Nenhum morador além do proprietário e do inquilino."}
+                  : tenants.length > 0
+                    ? "Nenhum morador além do inquilino."
+                    : "Nenhum morador além do proprietário."}
               </p>
             ) : (
               <div className="overflow-hidden rounded-lg border">

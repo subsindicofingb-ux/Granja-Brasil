@@ -260,7 +260,8 @@ function buildRegistrationEmailBody(input: {
 }): { subject: string; text: string } {
   const { event } = input;
   const residentTypeLabel = getResidentTypeLabel(event.residentType as ResidentType);
-  const profileLabel = getRegistrationProfileTypeLabel(event.profileType);
+  const profileLabel =
+    event.profileType === "resident" ? residentTypeLabel : getRegistrationProfileTypeLabel(event.profileType);
   const accessLine =
     event.accessDeviceNames && event.accessDeviceNames.length > 0
       ? `Locais de acesso: ${event.accessDeviceNames.join(", ")}`
