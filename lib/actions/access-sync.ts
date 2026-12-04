@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireCondoPermission } from "@/lib/auth/access";
 import type { AuthActionState } from "@/lib/auth/types";
+import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import {
   enqueueResidentAccessSyncJobs,
   runPendingAccessSync,
@@ -25,7 +26,8 @@ export async function syncResidentAccessAction(
     (ctx) =>
       ctx.permissions.canManageResidents ||
       ctx.permissions.canViewAccessDevices ||
-      ctx.permissions.canManageAccessDevices,
+      ctx.permissions.canManageAccessDevices ||
+      ctx.role === ROLES.DOORMAN,
     { redirectTo: `/app/${condoSlug}/residents/${residentId}` },
   );
 
@@ -35,6 +37,10 @@ export async function syncResidentAccessAction(
 
   if (!residentResult.ok) {
     return { error: residentResult.error ?? "Morador não encontrado." };
+  }
+
+  if (access.role === ROLES.DOORMAN && residentResult.data.type !== RESIDENT_TYPES.EMPLOYEE) {
+    return { error: "A portaria sincroniza nos aparelhos os funcionários da unidade." };
   }
 
   const deviceIdsResult = await getResidentAccessDeviceIds(residentId);

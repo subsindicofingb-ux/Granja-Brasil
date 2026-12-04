@@ -11,13 +11,24 @@ import {
   getResidentById,
   updateResident,
 } from "@/lib/services/residents";
+import {
+  formDataHasRemovePhoto,
+  resolvePhotoUrl,
+  uploadCondoImage,
+} from "@/lib/storage/upload-image";
 
 function revalidateEmployeePaths(condoSlug: string, employeeId?: string) {
   revalidatePath(`/app/${condoSlug}`);
   revalidatePath(`/app/${condoSlug}/employees`);
+  revalidatePath(`/app/${condoSlug}/units`);
   if (employeeId) {
     revalidatePath(`/app/${condoSlug}/employees/${employeeId}`);
   }
+}
+
+function getPhotoFile(formData: FormData): File | null {
+  const value = formData.get("photo");
+  return value instanceof File && value.size > 0 ? value : null;
 }
 
 function readEmployeeFields(formData: FormData) {
@@ -45,13 +56,23 @@ export async function createUnitEmployeeAction(
     return { error: "Escolha a unidade em que você mora." };
   }
 
+  const uploadResult = await uploadCondoImage({
+    condominiumId: access.condominium.id,
+    folder: "residents",
+    file: getPhotoFile(formData),
+  });
+
+  if (!uploadResult.ok) {
+    return { error: uploadResult.error };
+  }
+
   const created = await createResident({
     condominiumId: access.condominium.id,
     unitId: fields.unitId,
     fullName: fields.fullName,
     email: fields.email || null,
     phone: fields.phone || null,
-    photoUrl: null,
+    photoUrl: uploadResult.data,
     type: RESIDENT_TYPES.EMPLOYEE,
     useAdmin: true,
   });
@@ -101,6 +122,22 @@ export async function updateUnitEmployeeAction(
     return { error: "Você só pode editar funcionários da sua unidade." };
   }
 
+  const uploadResult = await uploadCondoImage({
+    condominiumId: access.condominium.id,
+    folder: "residents",
+    file: getPhotoFile(formData),
+  });
+
+  if (!uploadResult.ok) {
+    return { error: uploadResult.error };
+  }
+
+  const photoUrl = resolvePhotoUrl(
+    uploadResult.data,
+    current.data.photo_url,
+    formDataHasRemovePhoto(formData),
+  );
+
   const updated = await updateResident({
     residentId: employeeId,
     condominiumId: access.condominium.id,
@@ -108,7 +145,7 @@ export async function updateUnitEmployeeAction(
     fullName: fields.fullName,
     email: fields.email || null,
     phone: fields.phone || null,
-    photoUrl: current.data.photo_url,
+    photoUrl,
     type: RESIDENT_TYPES.EMPLOYEE,
     useAdmin: true,
   });

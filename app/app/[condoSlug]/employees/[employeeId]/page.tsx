@@ -65,6 +65,7 @@ export default async function EditEmployeePage({ params }: EditEmployeePageProps
               fullName: employee.full_name,
               email: employee.email,
               phone: employee.phone,
+              photoUrl: employee.photo_url,
             }}
           />
           <UnitEmployeeDeleteButton

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Plus } from "lucide-react";
 import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import type { Role } from "@/lib/constants";
@@ -20,6 +21,13 @@ import {
 } from "@/lib/vehicles/labels";
 import type { UnitWithTower } from "@/lib/services/units";
 import { VisitorDisplayStatusBadge } from "@/components/visitors/visitor-display-status-badge";
+import { ResidentAccessGrantsForm } from "@/components/access-devices/resident-access-grants-form";
+import { ResidentAccessSyncButton } from "@/components/access-devices/resident-access-sync-button";
+import {
+  getResidentAccessDeviceIds,
+  loadActiveAccessDevicesByCondominiumIds,
+} from "@/lib/services/resident-access-grants";
+import { toProtectedUploadSrc } from "@/lib/storage/condo-upload-path";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -161,6 +169,37 @@ export async function UnitLinkedContents({
   const owners = residents.filter((resident) => resident.type === RESIDENT_TYPES.OWNER);
   const tenants = residents.filter((resident) => resident.type === RESIDENT_TYPES.TENANT);
   const otherResidents = residents.filter((resident) => !isUnitOccupantType(resident.type));
+  const employees = commercial
+    ? []
+    : residents.filter((resident) => resident.type === RESIDENT_TYPES.EMPLOYEE);
+  const householdResidents = commercial
+    ? otherResidents
+    : otherResidents.filter((resident) => resident.type !== RESIDENT_TYPES.EMPLOYEE);
+  const canSyncEmployeeFace =
+    employees.length > 0 &&
+    (role === ROLES.SYNDIC ||
+      role === ROLES.SUB_SYNDIC ||
+      role === ROLES.DOORMAN ||
+      role === ROLES.ADMIN ||
+      role === ROLES.SUPER_ADMIN);
+  const faceDevicesResult = canSyncEmployeeFace
+    ? await loadActiveAccessDevicesByCondominiumIds([unitCondominiumId])
+    : null;
+  const faceDevices = (
+    faceDevicesResult?.ok ? (faceDevicesResult.data[unitCondominiumId] ?? []) : []
+  ).filter(
+    (device) => device.access_type === "facial_pedestrian" || device.access_type === "facial_vehicle",
+  );
+  const employeeDeviceIds = new Map<string, string[]>();
+  if (faceDevices.length > 0) {
+    const idResults = await Promise.all(
+      employees.map((employee) => getResidentAccessDeviceIds(employee.id)),
+    );
+    employees.forEach((employee, index) => {
+      const result = idResults[index];
+      employeeDeviceIds.set(employee.id, result?.ok ? result.data : []);
+    });
+  }
   const visitors = visitorsResult?.ok ? visitorsResult.data : [];
   const vehicles = vehiclesResult?.ok ? vehiclesResult.data : [];
 
@@ -186,7 +225,7 @@ export async function UnitLinkedContents({
                 {canEndOccupancy && (
                   <ExistingCadastroChoices
                     condoSlug={condoSlug}
-                    people={otherResidents}
+                    people={householdResidents}
                     role="owner"
                     label="Definir como proprietário"
                     hint="Use um morador que já está no cadastro. Ele deixa de aparecer como morador e passa a ser o proprietário."
@@ -246,7 +285,7 @@ export async function UnitLinkedContents({
                 {canEndOccupancy && (
                   <ExistingCadastroChoices
                     condoSlug={condoSlug}
-                    people={otherResidents}
+                    people={householdResidents}
                     role="tenant"
                     label={`Definir como ${tenantLabel.toLowerCase()}`}
                     hint={`Use um morador que já está no cadastro. Ele passa a ser ${tenantLabel.toLowerCase()} e o proprietário continua o mesmo.`}
@@ -304,7 +343,7 @@ export async function UnitLinkedContents({
                 inquilino.
               </p>
             ) : null}
-            {otherResidents.length === 0 ? (
+            {householdResidents.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {commercial
                   ? "Nenhuma outra pessoa nesta unidade."
@@ -324,7 +363,7 @@ export async function UnitLinkedContents({
                     </tr>
                   </thead>
                   <tbody>
-                    {otherResidents.map((resident) => (
+                    {householdResidents.map((resident) => (
                       <tr key={resident.id} className="border-b last:border-0">
                         <td className="px-3 py-2 font-medium">{resident.full_name}</td>
                         <td className="px-3 py-2">
@@ -365,6 +404,98 @@ export async function UnitLinkedContents({
                   </tbody>
                 </table>
               </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {canViewResidents && !commercial && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0">
+            <CardTitle className="text-base">Funcionários</CardTitle>
+            {permissions.canManageResidents && (
+              <Button size="sm" asChild>
+                <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=employee`}>
+                  <Plus className="h-4 w-4" />
+                  Cadastrar
+                </Link>
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Diarista, caseiro e demais funcionários da unidade. Eles não entram como morador nem
+              como inquilino.
+            </p>
+            {employees.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhum funcionário nesta unidade.</p>
+            ) : (
+              employees.map((employee) => (
+                <div key={employee.id} className="space-y-3 rounded-lg border p-4">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-muted">
+                        {employee.photo_url ? (
+                          <Image
+                            src={toProtectedUploadSrc(employee.photo_url)}
+                            alt={employee.full_name}
+                            fill
+                            className="object-cover"
+                            unoptimized
+                          />
+                        ) : (
+                          <span className="flex h-full items-center justify-center px-1 text-center text-[10px] text-muted-foreground">
+                            Sem foto
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <p className="font-medium">{employee.full_name}</p>
+                        <p className="text-sm text-muted-foreground">
+                          {employee.phone ?? employee.email ?? "Sem contato"}
+                        </p>
+                      </div>
+                    </div>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link href={`/app/${condoSlug}/residents/${employee.id}`}>
+                        {permissions.canManageResidents ? "Editar" : "Detalhes"}
+                      </Link>
+                    </Button>
+                  </div>
+                  {canSyncEmployeeFace && faceDevices.length > 0 ? (
+                    employee.photo_url ? (
+                      <div className="space-y-3 border-t pt-3">
+                        <p className="text-sm text-muted-foreground">
+                          Marque os aparelhos faciais da torre. Ao salvar, o rosto da foto é
+                          sincronizado.
+                        </p>
+                        <ResidentAccessGrantsForm
+                          condoSlug={condoSlug}
+                          residentId={employee.id}
+                          accessDevices={faceDevices}
+                          defaultAccessDeviceIds={(employeeDeviceIds.get(employee.id) ?? []).filter(
+                            (deviceId) => faceDevices.some((device) => device.id === deviceId),
+                          )}
+                          preservedDeviceIds={(employeeDeviceIds.get(employee.id) ?? []).filter(
+                            (deviceId) => !faceDevices.some((device) => device.id === deviceId),
+                          )}
+                          submitLabel="Sincronizar nos aparelhos"
+                        />
+                        <ResidentAccessSyncButton
+                          condoSlug={condoSlug}
+                          residentId={employee.id}
+                          hasAccessGrants={(employeeDeviceIds.get(employee.id) ?? []).length > 0}
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        Falta a foto do rosto. Sem ela o síndico e a portaria não conseguem
+                        sincronizar este funcionário nos aparelhos.
+                      </p>
+                    )
+                  ) : null}
+                </div>
+              ))
             )}
           </CardContent>
         </Card>

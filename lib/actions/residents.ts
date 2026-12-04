@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCondoPermission, requireCondoAccess } from "@/lib/auth/access";
 import type { AuthActionState } from "@/lib/auth/types";
-import { ROLES } from "@/lib/constants";
+import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { loadDoormanBlockPanelData } from "@/lib/condominiums/doorman-block-data";
 import { parseAccessDeviceIdsFromFormData } from "@/lib/access-devices/form";
@@ -305,7 +305,8 @@ export async function updateResidentAccessGrantsAction(
     (ctx) =>
       ctx.permissions.canViewAccessDevices ||
       ctx.permissions.canManageAccessDevices ||
-      ctx.permissions.canManageResidents,
+      ctx.permissions.canManageResidents ||
+      ctx.role === ROLES.DOORMAN,
     { redirectTo: `/app/${condoSlug}/residents/${residentId}` },
   );
 
@@ -323,6 +324,13 @@ export async function updateResidentAccessGrantsAction(
 
   if (!residentResult.ok) {
     return { error: residentResult.error ?? "Morador não encontrado." };
+  }
+
+  if (
+    access.role === ROLES.DOORMAN &&
+    residentResult.data.type !== RESIDENT_TYPES.EMPLOYEE
+  ) {
+    return { error: "A portaria sincroniza nos aparelhos os funcionários da unidade." };
   }
 
   const unitCondominiumId = residentResult.data.unit.tower.condominium_id;
@@ -353,7 +361,8 @@ export async function updateResidentAccessGrantsAction(
   }
 
   revalidateResidentPaths(condoSlug, residentId);
-  return { success: "Locais de acesso atualizados." };
+  revalidatePath(`/app/${condoSlug}/units`);
+  return { success: "Locais de acesso atualizados. O rosto foi enviado aos aparelhos marcados." };
 }
 
 export async function updateResidentPhotoAction(

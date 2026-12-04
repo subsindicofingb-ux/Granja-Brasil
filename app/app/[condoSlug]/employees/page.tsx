@@ -1,7 +1,9 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Plus } from "lucide-react";
 import { listUnitEmployeesForResident } from "@/lib/residents/unit-employees";
 import { formatUnitWithTower } from "@/lib/residents/labels";
+import { toProtectedUploadSrc } from "@/lib/storage/condo-upload-path";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { EmptyState, PageHeader } from "@/components/shared/page-shell";
 import { Button } from "@/components/ui/button";
@@ -58,13 +60,30 @@ export default async function EmployeesPage({ params }: EmployeesPageProps) {
           {employees.map((employee) => (
             <Card key={employee.id}>
               <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+                <div className="flex items-center gap-3">
+                  <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-muted">
+                    {employee.photo_url ? (
+                      <Image
+                        src={toProtectedUploadSrc(employee.photo_url)}
+                        alt={employee.full_name}
+                        fill
+                        className="object-cover"
+                        unoptimized
+                      />
+                    ) : (
+                      <span className="flex h-full items-center justify-center text-xs text-muted-foreground">
+                        Sem foto
+                      </span>
+                    )}
+                  </div>
+                  <div>
                   <p className="font-medium">{employee.full_name}</p>
                   <p className="text-sm text-muted-foreground">
                     {formatUnitWithTower(employee.unit)}
                     {employee.phone ? ` · ${employee.phone}` : ""}
                     {employee.email ? ` · ${employee.email}` : ""}
                   </p>
+                  </div>
                 </div>
                 <Button variant="outline" asChild>
                   <Link href={`/app/${condoSlug}/employees/${employee.id}`}>Editar</Link>

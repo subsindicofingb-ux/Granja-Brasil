@@ -9,6 +9,7 @@ import {
 import { formatUnitWithTower } from "@/lib/residents/labels";
 import type { UnitWithTower } from "@/lib/services/units";
 import { FormAlert } from "@/components/shared/feedback";
+import { PhotoField } from "@/components/shared/photo-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +24,7 @@ interface UnitEmployeeFormProps {
     fullName?: string;
     email?: string | null;
     phone?: string | null;
+    photoUrl?: string | null;
   };
 }
 
@@ -37,12 +39,25 @@ export function UnitEmployeeForm({
   const [state, formAction, pending] = useActionState(action, {});
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={formAction} encType="multipart/form-data" className="space-y-4">
       <input type="hidden" name="condo_slug" value={condoSlug} />
       {employeeId ? <input type="hidden" name="employee_id" value={employeeId} /> : null}
+      {mode === "edit" ? (
+        <input type="hidden" name="existing_photo_url" value={defaultValues?.photoUrl ?? ""} />
+      ) : null}
       {units.length === 1 ? <input type="hidden" name="unit_id" value={units[0]?.id ?? ""} /> : null}
 
       <FormAlert error={state.error} success={state.success} />
+
+      <PhotoField
+        label="Foto do funcionário"
+        currentPhotoUrl={defaultValues?.photoUrl}
+        enableCamera
+      />
+      <p className="text-xs text-muted-foreground">
+        A foto do rosto é usada pelo síndico ou pela portaria para sincronizar os aparelhos faciais
+        da torre.
+      </p>
 
       <div className="space-y-2">
         <Label htmlFor="full_name">Nome</Label>

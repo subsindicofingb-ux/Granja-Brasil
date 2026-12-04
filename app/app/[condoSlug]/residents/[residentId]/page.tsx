@@ -7,7 +7,7 @@ import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { isUnitOccupantType } from "@/lib/occupancy/occupant";
 import { EndOccupancyForm } from "@/components/units/end-occupancy-form";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
-import { ROLES } from "@/lib/constants";
+import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import { loadGeneralCondoPanelData } from "@/lib/condominiums/general-condo-data";
 import { getResidentById } from "@/lib/services/residents";
 import { listUnitsByCondominium } from "@/lib/services/units";
@@ -193,7 +193,8 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
   const canEditAccessGrants =
     access.permissions.canViewAccessDevices ||
     access.permissions.canManageAccessDevices ||
-    access.permissions.canManageResidents;
+    access.permissions.canManageResidents ||
+    (access.role === ROLES.DOORMAN && resident.type === RESIDENT_TYPES.EMPLOYEE);
   const canUploadPhoto =
     access.permissions.canManageResidents || access.permissions.canConsultResidents;
   const canDelete =
