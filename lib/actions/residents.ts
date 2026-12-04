@@ -20,6 +20,8 @@ import {
   resolvePhotoUrl,
   uploadCondoImage,
 } from "@/lib/storage/upload-image";
+import { isUnitOccupantType, occupancyRoleChanges } from "@/lib/occupancy/occupant";
+import { closeOccupantHistory, type OccupancyChoice } from "@/lib/services/occupancy";
 import { residentFormSchema } from "@/lib/validations/structure.schema";
 
 function revalidateResidentPaths(condoSlug: string, residentId?: string) {
@@ -204,6 +206,41 @@ export async function updateResidentAction(
 
   if (!unitScope.ok) {
     return { error: unitScope.error };
+  }
+
+  const currentResident = await getResidentById(residentId, {
+    condominiumId: unitScope.scopeCondominiumId,
+  });
+
+  if (!currentResident.ok) {
+    return { error: currentResident.error };
+  }
+
+  if (
+    occupancyRoleChanges({
+      currentType: currentResident.data.type,
+      nextType: parsed.data.type,
+      currentUnitId: currentResident.data.unit_id,
+      nextUnitId: parsed.data.unit_id,
+    })
+  ) {
+    const choice = String(formData.get("occupancy_choice") ?? "");
+    if (choice !== "archive" && choice !== "purge") {
+      return {
+        error:
+          "Esta alteração tira o proprietário ou o inquilino da unidade. Escolha se o cadastro e o histórico serão apagados ou guardados para a administração.",
+      };
+    }
+
+    const closed = await closeOccupantHistory({
+      resident: currentResident.data,
+      choice: choice as OccupancyChoice,
+      removeFromUnit: false,
+    });
+
+    if (!closed.ok) {
+      return { error: closed.error };
+    }
   }
 
   const uploadResult = await uploadCondoImage({
@@ -424,6 +461,21 @@ export async function deleteResidentAction(
     }
 
     scopeCondominiumId = residentCondominiumId;
+  }
+
+  const residentToDelete = await getResidentById(residentId, {
+    condominiumId: scopeCondominiumId,
+  });
+
+  if (!residentToDelete.ok) {
+    return { error: residentToDelete.error };
+  }
+
+  if (isUnitOccupantType(residentToDelete.data.type)) {
+    return {
+      error:
+        "Para proprietário ou inquilino, use Encerrar ocupação na unidade e escolha o que acontece com o histórico.",
+    };
   }
 
   const result = await deleteResident({

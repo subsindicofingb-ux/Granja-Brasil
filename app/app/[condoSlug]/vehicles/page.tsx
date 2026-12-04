@@ -4,10 +4,11 @@ import { Plus, Search } from "lucide-react";
 import { Suspense } from "react";
 import { requireCondoPermission } from "@/lib/auth/access";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
+import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
 import { listVehiclesByCondominium } from "@/lib/services/vehicles";
 import { formatUnitWithTower } from "@/lib/residents/labels";
 import { formatLicensePlate, getVehicleStatusBadgeClass, VEHICLE_STATUS_LABELS } from "@/lib/vehicles/labels";
-import { VEHICLE_STATUS } from "@/lib/constants";
+import { ROLES, VEHICLE_STATUS } from "@/lib/constants";
 import { toProtectedUploadSrc } from "@/lib/storage/condo-upload-path";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
@@ -87,9 +88,19 @@ async function VehiclesContent({
     );
   }
 
+  const residentView = access.role === ROLES.RESIDENT;
   const vehiclesResult = await listVehiclesByCondominium(access.condominium.id, {
     ...unitQuery,
     ...(status === VEHICLE_STATUS.PENDING ? { status: VEHICLE_STATUS.PENDING } : {}),
+    archived: residentView ? "active" : undefined,
+    ...(residentView
+      ? {
+          occupantSinceByUnit: await getOccupantSinceByUnit(
+            access.profile.id,
+            access.condominium.id,
+          ),
+        }
+      : {}),
   });
 
   if (!vehiclesResult.ok) {

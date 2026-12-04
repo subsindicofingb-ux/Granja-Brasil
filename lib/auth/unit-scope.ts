@@ -1,7 +1,7 @@
 import type { Role } from "@/lib/constants";
 import type { CondoAccess } from "@/lib/auth/types";
-import { createClient } from "@/lib/supabase/server";
 import { ROLES } from "@/lib/constants";
+import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
 
 export type UnitScope = {
   unitIds: string[] | null;
@@ -32,28 +32,8 @@ export async function getResidentUnitIds(
   profileId: string,
   condominiumId: string,
 ): Promise<string[]> {
-  const supabase = await createClient();
-
-  const { data, error } = await supabase
-    .from("residents")
-    .select(
-      `
-      unit_id,
-      units!inner (
-        towers!inner (
-          condominium_id
-        )
-      )
-    `,
-    )
-    .eq("profile_id", profileId)
-    .eq("units.towers.condominium_id", condominiumId);
-
-  if (error || !data) {
-    return [];
-  }
-
-  return [...new Set(data.map((row) => row.unit_id))];
+  const sinceByUnit = await getOccupantSinceByUnit(profileId, condominiumId);
+  return Object.keys(sinceByUnit);
 }
 
 export function matchesUnitScope(scope: UnitScope, unitId: string | null | undefined): boolean {

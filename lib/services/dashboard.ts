@@ -18,6 +18,7 @@ import { applyUnitListFilter } from "@/lib/services/unit-filter";
 import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { VEHICLE_STATUS } from "@/lib/constants";
 import { isHouseTower } from "@/lib/residents/labels";
+import { isMissingColumnError } from "@/lib/occupancy/occupant";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 
 export type PendingVehicleByCondominium = {
@@ -103,13 +104,33 @@ async function countResidents(
     return serviceOk(0);
   }
 
-  const { count, error } = await filtered;
-
-  if (error) {
-    return serviceError(mapSupabaseError(error));
+  const activeCount = await filtered.is("occupancy_ended_at", null);
+  if (!activeCount.error) {
+    return serviceOk(activeCount.count ?? 0);
   }
 
-  return serviceOk(count ?? 0);
+  if (!isMissingColumnError(activeCount.error, "occupancy_ended_at")) {
+    return serviceError(mapSupabaseError(activeCount.error));
+  }
+
+  const retry = applyUnitListFilter(
+    supabase
+      .from("residents")
+      .select("id, units!inner(towers!inner(condominium_id))", { count: "exact", head: true })
+      .eq("units.towers.condominium_id", condominiumId),
+    unitFilter,
+  );
+
+  if (!retry) {
+    return serviceOk(0);
+  }
+
+  const fallback = await retry;
+  if (fallback.error) {
+    return serviceError(mapSupabaseError(fallback.error));
+  }
+
+  return serviceOk(fallback.count ?? 0);
 }
 
 async function countActiveCommonAreas(condominiumId: string): Promise<ServiceResult<number>> {
@@ -307,6 +328,7 @@ export async function getDashboardData(
   condominiumId: string,
   scope: UnitListFilter | "none" | null = null,
   announcementViewContext?: AnnouncementViewContext,
+  occupant?: { sinceByUnit: Record<string, string> } | null,
 ): Promise<ServiceResult<DashboardData>> {
   const unitFilter = scope ?? {};
   const isUnitScoped = scope !== null && scope !== "none";
@@ -319,11 +341,16 @@ export async function getDashboardData(
   const reservationOptions =
     unitFilter === "none"
       ? undefined
-      : unitFilter.unitId
-        ? { unitId: unitFilter.unitId }
-        : unitFilter.unitIds
-          ? { unitIds: unitFilter.unitIds }
-          : undefined;
+      : {
+          ...(unitFilter.unitId
+            ? { unitId: unitFilter.unitId }
+            : unitFilter.unitIds
+              ? { unitIds: unitFilter.unitIds }
+              : {}),
+          ...(occupant?.sinceByUnit
+            ? { occupantSinceByUnit: occupant.sinceByUnit, hideArchived: true as const }
+            : {}),
+        };
 
   const [
     unitsResult,

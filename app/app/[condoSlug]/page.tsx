@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/member-roles";
 import { canCreateInCategory, canManageInCategory, canViewInCategory } from "@/lib/auth/permission-matrix";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
+import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
 import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { buildAnnouncementViewContext } from "@/lib/announcements/context-visibility";
@@ -144,14 +145,21 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
     : [];
 
   const [result, generalOverviewResult] = await Promise.all([
-    getDashboardData(access.condominium.id, scope, {
-      ...buildAnnouncementViewContext({
-        condominiumId: access.condominium.id,
-        profileId: access.profile.id,
-        role: access.role,
-        canManageAnnouncements: access.permissions.canManageAnnouncements,
-      }),
-    }),
+    getDashboardData(
+      access.condominium.id,
+      scope,
+      {
+        ...buildAnnouncementViewContext({
+          condominiumId: access.condominium.id,
+          profileId: access.profile.id,
+          role: access.role,
+          canManageAnnouncements: access.permissions.canManageAnnouncements,
+        }),
+      },
+      access.role === ROLES.RESIDENT
+        ? { sinceByUnit: await getOccupantSinceByUnit(access.profile.id, access.condominium.id) }
+        : null,
+    ),
     isGeneralCondoDashboard
       ? getGeneralCondominiumOverviewMetrics(
           isGranjaAdministrationDashboard
@@ -235,7 +243,14 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
     if (access.permissions.canViewUnitVehicles && unitFilter !== "none") {
       const unitQuery = unitFilterToQueryOptions(unitFilter);
       if (unitQuery !== "none") {
-        const vehiclesResult = await listVehiclesByCondominium(access.condominium.id, unitQuery);
+        const vehiclesResult = await listVehiclesByCondominium(access.condominium.id, {
+          ...unitQuery,
+          archived: "active",
+          occupantSinceByUnit: await getOccupantSinceByUnit(
+            access.profile.id,
+            access.condominium.id,
+          ),
+        });
         if (vehiclesResult.ok) {
           vehicleRequests = vehiclesResult.data
             .filter(

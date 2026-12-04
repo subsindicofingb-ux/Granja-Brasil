@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCondoAccess } from "@/lib/auth/access";
 import { isEmployeeLimitedConsult } from "@/lib/auth/employee-consult";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
+import { isUnitOccupantType } from "@/lib/occupancy/occupant";
+import { EndOccupancyForm } from "@/components/units/end-occupancy-form";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
 import { ROLES } from "@/lib/constants";
 import { loadGeneralCondoPanelData } from "@/lib/condominiums/general-condo-data";
@@ -244,6 +247,7 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                 condoSlug={condoSlug}
                 units={units}
                 condominiumNamesById={condominiumNamesById}
+                commercial={isCommercialCondominium(access.condominium)}
                 mode="edit"
                 accessDevices={accessDevices}
                 accessDevicesByCondominiumId={accessDevicesByCondominiumId}
@@ -258,7 +262,19 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                   type: resident.type,
                 }}
               />
-              {canDelete && (
+              {canDelete && isUnitOccupantType(resident.type) && (
+                <div className="border-t pt-4">
+                  <EndOccupancyForm
+                    condoSlug={condoSlug}
+                    residentId={resident.id}
+                    residentName={resident.full_name}
+                    roleLabel={getResidentTypeLabel(resident.type, {
+                      commercial: isCommercialCondominium(access.condominium),
+                    })}
+                  />
+                </div>
+              )}
+              {canDelete && !isUnitOccupantType(resident.type) && (
                 <ResidentDeleteButton
                   condoSlug={condoSlug}
                   residentId={resident.id}

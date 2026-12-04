@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCondoAccess } from "@/lib/auth/access";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
+import { ROLES } from "@/lib/constants";
+import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
 import { listTowersByCondominium } from "@/lib/services/towers";
 import { getUnitById, getUnitLinkedCounts } from "@/lib/services/units";
 import { ErrorAlert } from "@/components/shared/feedback";
@@ -109,6 +112,13 @@ export default async function UnitDetailPage({ params }: UnitDetailPageProps) {
         condoSlug={condoSlug}
         unit={unit}
         permissions={access.permissions}
+        role={access.role}
+        commercial={isCommercialCondominium(access.condominium)}
+        occupantSinceByUnit={
+          access.role === ROLES.RESIDENT
+            ? await getOccupantSinceByUnit(access.profile.id, access.condominium.id)
+            : undefined
+        }
       />
 
       <Button variant="outline" asChild>

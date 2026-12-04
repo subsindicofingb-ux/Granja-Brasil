@@ -1,3 +1,4 @@
+import { isMissingColumnError } from "@/lib/occupancy/occupant";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { mapSupabaseError, serviceError, serviceOk, type ServiceResult } from "@/lib/services/types";
 
@@ -35,22 +36,30 @@ export async function assertUniqueResidentContactInUnit(input: {
   try {
     const admin = createAdminClient();
 
-    let query = admin
-      .from("residents")
-      .select("id, email, phone")
-      .eq("unit_id", input.unitId);
+    const load = (activeOnly: boolean) => {
+      let query = admin.from("residents").select("id, email, phone").eq("unit_id", input.unitId);
 
-    if (input.excludeResidentId) {
-      query = query.neq("id", input.excludeResidentId);
+      if (input.excludeResidentId) {
+        query = query.neq("id", input.excludeResidentId);
+      }
+
+      if (activeOnly) {
+        query = query.is("occupancy_ended_at", null);
+      }
+
+      return query;
+    };
+
+    let result = await load(true);
+    if (result.error && isMissingColumnError(result.error, "occupancy_ended_at")) {
+      result = await load(false);
     }
 
-    const { data, error } = await query;
-
-    if (error) {
-      return serviceError(mapSupabaseError(error));
+    if (result.error) {
+      return serviceError(mapSupabaseError(result.error));
     }
 
-    for (const resident of data ?? []) {
+    for (const resident of result.data ?? []) {
       if (
         normalizedEmail &&
         normalizeResidentEmail(resident.email) === normalizedEmail

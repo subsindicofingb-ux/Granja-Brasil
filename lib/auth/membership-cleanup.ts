@@ -1,4 +1,5 @@
 import { ROLES } from "@/lib/constants";
+import { isMissingColumnError } from "@/lib/occupancy/occupant";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServiceRoleKey } from "@/lib/supabase/env";
 
@@ -8,14 +9,27 @@ async function profileHasResidentInCondominium(
 ): Promise<boolean> {
   const admin = createAdminClient();
 
-  const { data, error } = await admin
-    .from("residents")
-    .select("id, units!inner(towers!inner(condominium_id))")
-    .eq("profile_id", profileId)
-    .eq("units.towers.condominium_id", condominiumId)
-    .limit(1);
+  const load = (activeOnly: boolean) => {
+    let query = admin
+      .from("residents")
+      .select("id, units!inner(towers!inner(condominium_id))")
+      .eq("profile_id", profileId)
+      .eq("units.towers.condominium_id", condominiumId)
+      .limit(1);
 
-  return !error && (data?.length ?? 0) > 0;
+    if (activeOnly) {
+      query = query.is("occupancy_ended_at", null);
+    }
+
+    return query;
+  };
+
+  let result = await load(true);
+  if (result.error && isMissingColumnError(result.error, "occupancy_ended_at")) {
+    result = await load(false);
+  }
+
+  return !result.error && (result.data?.length ?? 0) > 0;
 }
 
 export async function cleanupOrphanResidentMemberships(profileId: string): Promise<number> {

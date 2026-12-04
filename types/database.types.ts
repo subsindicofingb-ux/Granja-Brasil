@@ -289,6 +289,7 @@ export interface Database {
           phone: string | null;
           photo_url: string | null;
           type: ResidentType;
+          occupancy_ended_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -301,6 +302,7 @@ export interface Database {
           phone?: string | null;
           photo_url?: string | null;
           type?: ResidentType;
+          occupancy_ended_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -313,6 +315,7 @@ export interface Database {
           phone?: string | null;
           photo_url?: string | null;
           type?: ResidentType;
+          occupancy_ended_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -443,6 +446,7 @@ export interface Database {
           handover_signed_by: string | null;
           handover_collected_by: string | null;
           allows_overlap: boolean;
+          archived_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -466,6 +470,7 @@ export interface Database {
           handover_signed_by?: string | null;
           handover_collected_by?: string | null;
           allows_overlap?: boolean;
+          archived_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -489,6 +494,7 @@ export interface Database {
           handover_signed_by?: string | null;
           handover_collected_by?: string | null;
           allows_overlap?: boolean;
+          archived_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1557,6 +1563,7 @@ export interface Database {
           reviewed_by: string | null;
           reviewed_at: string | null;
           review_notes: string | null;
+          archived_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1575,6 +1582,7 @@ export interface Database {
           reviewed_by?: string | null;
           reviewed_at?: string | null;
           review_notes?: string | null;
+          archived_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1593,6 +1601,7 @@ export interface Database {
           reviewed_by?: string | null;
           reviewed_at?: string | null;
           review_notes?: string | null;
+          archived_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };

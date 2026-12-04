@@ -11,6 +11,7 @@ import type { Resident, ResidentType } from "@/types";
 import { removeResidentFromAccessDevicesForDelete } from "@/lib/services/access-sync";
 import { revokeResidentMembershipIfOrphaned } from "@/lib/auth/membership-cleanup";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
+import { isMissingColumnError } from "@/lib/occupancy/occupant";
 import { resolveUnitContext } from "@/lib/services/unit-access";
 
 export type ResidentWithUnit = Resident & {
@@ -36,6 +37,7 @@ type ResidentRow = {
   phone: string | null;
   photo_url: string | null;
   type: ResidentType;
+  occupancy_ended_at?: string | null;
   created_at: string;
   updated_at: string;
   units: {
@@ -61,6 +63,7 @@ function mapResidentRow(row: ResidentRow): ResidentWithUnit {
     phone: row.phone,
     photo_url: row.photo_url,
     type: row.type,
+    occupancy_ended_at: row.occupancy_ended_at ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     unit: {
@@ -105,36 +108,58 @@ export async function listResidentsByCondominium(
     search?: string;
     /** Consulta operacional (ex.: funcionário) — evita RLS incompleto. */
     useAdmin?: boolean;
+    /** active = ocupação atual. ended = só quem já saiu. all = os dois. */
+    occupancy?: "active" | "ended" | "all";
   },
 ): Promise<ServiceResult<ResidentWithUnit[]>> {
   const supabase = options?.useAdmin ? createAdminClient() : await createClient();
+  const occupancy = options?.occupancy ?? "active";
 
-  let query = supabase.from("residents").select(RESIDENT_SELECT).order("full_name", {
-    ascending: true,
-  });
+  const load = (applyOccupancy: boolean) => {
+    let query = supabase.from("residents").select(RESIDENT_SELECT).order("full_name", {
+      ascending: true,
+    });
 
-  if (options?.condominiumId) {
-    query = query.eq("units.towers.condominium_id", options.condominiumId);
-  } else if (options?.condominiumIds && options.condominiumIds.length > 0) {
-    query = query.in("units.towers.condominium_id", options.condominiumIds);
+    if (options?.condominiumId) {
+      query = query.eq("units.towers.condominium_id", options.condominiumId);
+    } else if (options?.condominiumIds && options.condominiumIds.length > 0) {
+      query = query.in("units.towers.condominium_id", options.condominiumIds);
+    }
+
+    if (options?.unitId) {
+      query = query.eq("unit_id", options.unitId);
+    }
+
+    const search = options?.search?.trim();
+    if (search) {
+      query = query.ilike("full_name", `%${search}%`);
+    }
+
+    if (applyOccupancy && occupancy === "active") {
+      query = query.is("occupancy_ended_at", null);
+    }
+
+    if (applyOccupancy && occupancy === "ended") {
+      query = query.not("occupancy_ended_at", "is", null);
+    }
+
+    return query;
+  };
+
+  let result = await load(occupancy !== "all");
+  if (result.error && isMissingColumnError(result.error, "occupancy_ended_at")) {
+    if (occupancy === "ended") {
+      return serviceOk([]);
+    }
+
+    result = await load(false);
   }
 
-  if (options?.unitId) {
-    query = query.eq("unit_id", options.unitId);
+  if (result.error) {
+    return serviceError(mapSupabaseError(result.error));
   }
 
-  const search = options?.search?.trim();
-  if (search) {
-    query = query.ilike("full_name", `%${search}%`);
-  }
-
-  const { data, error } = await query;
-
-  if (error) {
-    return serviceError(mapSupabaseError(error));
-  }
-
-  return serviceOk(((data as ResidentRow[] | null) ?? []).map(mapResidentRow));
+  return serviceOk(((result.data as ResidentRow[] | null) ?? []).map(mapResidentRow));
 }
 
 export async function getResidentById(
@@ -360,17 +385,30 @@ export async function getLinkedResidentForProfile(input: {
 }): Promise<ServiceResult<{ id: string; unit_id: string } | null>> {
   const supabase = await createClient();
 
-  let query = supabase
-    .from("residents")
-    .select("id, unit_id, units!inner(towers!inner(condominium_id))")
-    .eq("profile_id", input.profileId)
-    .eq("units.towers.condominium_id", input.condominiumId);
+  const load = (activeOnly: boolean) => {
+    let query = supabase
+      .from("residents")
+      .select("id, unit_id, units!inner(towers!inner(condominium_id))")
+      .eq("profile_id", input.profileId)
+      .eq("units.towers.condominium_id", input.condominiumId);
 
-  if (input.unitId) {
-    query = query.eq("unit_id", input.unitId);
+    if (input.unitId) {
+      query = query.eq("unit_id", input.unitId);
+    }
+
+    if (activeOnly) {
+      query = query.is("occupancy_ended_at", null);
+    }
+
+    return query.limit(1).maybeSingle();
+  };
+
+  let result = await load(true);
+  if (result.error && isMissingColumnError(result.error, "occupancy_ended_at")) {
+    result = await load(false);
   }
 
-  const { data, error } = await query.limit(1).maybeSingle();
+  const { data, error } = result;
 
   if (error) {
     return serviceError(mapSupabaseError(error));

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useActionState } from "react";
 import Link from "next/link";
 import { createResidentAction, updateResidentAction } from "@/lib/actions/residents";
+import { occupancyRoleChanges } from "@/lib/occupancy/occupant";
 import {
   COMMERCIAL_RESIDENT_TYPE_OPTIONS,
   RESIDENT_TYPE_OPTIONS,
@@ -53,6 +54,16 @@ export function ResidentForm({
   const action = mode === "create" ? createResidentAction : updateResidentAction;
   const [state, formAction, pending] = useActionState(action, {});
   const [selectedUnitId, setSelectedUnitId] = useState(defaultValues?.unitId ?? "");
+  const [selectedType, setSelectedType] = useState(defaultValues?.type ?? "owner");
+  const [occupancyChoice, setOccupancyChoice] = useState<"archive" | "purge" | "">("");
+  const occupancyEnding =
+    mode === "edit" &&
+    occupancyRoleChanges({
+      currentType: defaultValues?.type ?? "",
+      nextType: selectedType,
+      currentUnitId: defaultValues?.unitId ?? "",
+      nextUnitId: selectedUnitId,
+    });
 
   const typeOptions = commercial ? COMMERCIAL_RESIDENT_TYPE_OPTIONS : RESIDENT_TYPE_OPTIONS;
   const selectedUnit = useMemo(
@@ -144,7 +155,8 @@ export function ResidentForm({
           id="type"
           name="type"
           className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-          defaultValue={defaultValues?.type ?? "owner"}
+          value={selectedType}
+          onChange={(event) => setSelectedType(event.target.value as ResidentType)}
           required
         >
           {typeOptions.map((option) => (
@@ -176,6 +188,39 @@ export function ResidentForm({
         />
       </div>
 
+      {occupancyEnding && (
+        <fieldset className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3">
+          <legend className="px-1 text-sm font-medium text-amber-950">
+            Troca de proprietário ou {commercial ? "locatário" : "inquilino"}
+          </legend>
+          <p className="text-sm text-amber-950">
+            Quem entrar depois não vê o histórico antigo. Escolha o que acontece com o cadastro,
+            as reservas, as mensagens e os veículos desta pessoa.
+          </p>
+          <input type="hidden" name="occupancy_choice" value={occupancyChoice} />
+          <label className="flex items-start gap-2 text-sm text-amber-950">
+            <input
+              type="radio"
+              className="mt-1"
+              checked={occupancyChoice === "purge"}
+              onChange={() => setOccupancyChoice("purge")}
+            />
+            <span>Apagar cadastro e histórico de reservas, mensagens e veículos.</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-amber-950">
+            <input
+              type="radio"
+              className="mt-1"
+              checked={occupancyChoice === "archive"}
+              onChange={() => setOccupancyChoice("archive")}
+            />
+            <span>
+              Guardar o histórico só para a administração. O próximo ocupante não vê.
+            </span>
+          </label>
+        </fieldset>
+      )}
+
       <ResidentAccessDeviceFields
         key={selectedUnit?.tower.condominium_id ?? "no-unit"}
         devices={devicesForSelectedUnit}
@@ -189,7 +234,7 @@ export function ResidentForm({
       />
 
       <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || (occupancyEnding && !occupancyChoice)}>
           {pending
             ? "Salvando..."
             : mode === "create"

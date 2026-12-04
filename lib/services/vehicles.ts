@@ -1,3 +1,4 @@
+import { isMissingColumnError, restrictQueryToOccupantSince } from "@/lib/occupancy/occupant";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Vehicle } from "@/types";
@@ -81,6 +82,7 @@ function mapVehicleRow(row: VehicleRow): VehicleWithUnit {
     reviewed_by: row.reviewed_by ?? null,
     reviewed_at: row.reviewed_at ?? null,
     review_notes: row.review_notes ?? null,
+    archived_at: null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     unit: {
@@ -227,34 +229,61 @@ async function assertResidentInUnit(
 
 export async function listVehiclesByCondominium(
   condominiumId: string,
-  options?: { unitId?: string; unitIds?: string[]; status?: VehicleStatus },
+  options?: {
+    unitId?: string;
+    unitIds?: string[];
+    status?: VehicleStatus;
+    /** active = ocupação atual. previous = guardados para a administração. */
+    archived?: "active" | "previous";
+    occupantSinceByUnit?: Record<string, string>;
+  },
 ): Promise<ServiceResult<VehicleWithUnit[]>> {
   const supabase = await createClient();
+  const archived = options?.archived;
 
-  let query = supabase
-    .from("vehicles")
-    .select(VEHICLE_SELECT)
-    .eq("units.towers.condominium_id", condominiumId)
-    .order("brand", { ascending: true })
-    .order("model", { ascending: true });
+  const load = (filterArchived: boolean) => {
+    let query = supabase
+      .from("vehicles")
+      .select(VEHICLE_SELECT)
+      .eq("units.towers.condominium_id", condominiumId)
+      .order("brand", { ascending: true })
+      .order("model", { ascending: true });
 
-  if (options?.unitId) {
-    query = query.eq("unit_id", options.unitId);
-  } else if (options?.unitIds) {
-    query = query.in("unit_id", options.unitIds);
+    if (options?.unitId) {
+      query = query.eq("unit_id", options.unitId);
+    } else if (options?.unitIds) {
+      query = query.in("unit_id", options.unitIds);
+    }
+
+    if (options?.status) {
+      query = query.eq("status", options.status);
+    }
+
+    if (filterArchived && archived === "active") {
+      query = query.is("archived_at", null);
+    }
+
+    if (filterArchived && archived === "previous") {
+      query = query.not("archived_at", "is", null);
+    }
+
+    return restrictQueryToOccupantSince(query, options?.occupantSinceByUnit);
+  };
+
+  let result = await load(Boolean(archived));
+  if (result.error && archived && isMissingColumnError(result.error, "archived_at")) {
+    if (archived === "previous") {
+      return serviceOk([]);
+    }
+
+    result = await load(false);
   }
 
-  if (options?.status) {
-    query = query.eq("status", options.status);
+  if (result.error) {
+    return serviceError(mapSupabaseError(result.error));
   }
 
-  const { data, error } = await query;
-
-  if (error) {
-    return serviceError(mapSupabaseError(error));
-  }
-
-  return serviceOk(((data as VehicleRow[] | null) ?? []).map(mapVehicleRow));
+  return serviceOk(((result.data as VehicleRow[] | null) ?? []).map(mapVehicleRow));
 }
 
 export async function countVehicles(options?: {

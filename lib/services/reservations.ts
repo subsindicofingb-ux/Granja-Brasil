@@ -1,3 +1,4 @@
+import { isMissingColumnError, restrictQueryToOccupantSince } from "@/lib/occupancy/occupant";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServiceRoleKey } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -216,7 +217,23 @@ export type ReservationListOptions = {
   status?: ReservationStatus | "all";
   from?: string;
   to?: string;
+  /** Morador só vê o que passou a existir depois que ele ocupou a unidade. */
+  occupantSinceByUnit?: Record<string, string>;
+  /** Oculta reservas da ocupação anterior. */
+  hideArchived?: boolean;
 };
+
+async function runReservationQuery<T>(
+  hideArchived: boolean,
+  run: (hideArchived: boolean) => PromiseLike<{ data: T; error: { message: string } | null }>,
+) {
+  const first = await run(hideArchived);
+  if (first.error && hideArchived && isMissingColumnError(first.error, "archived_at")) {
+    return run(false);
+  }
+
+  return first;
+}
 
 export async function listReservationsByCondominium(
   condominiumId: string,
@@ -257,7 +274,51 @@ export async function listReservationsByCondominium(
     query = query.lte("start_at", options.to);
   }
 
-  const { data, error } = await query;
+  query = restrictQueryToOccupantSince(query, options?.occupantSinceByUnit);
+  const hideArchived = Boolean(options?.hideArchived);
+  if (hideArchived) {
+    query = query.is("archived_at", null);
+  }
+
+  const { data, error } = await runReservationQuery(hideArchived, (includeArchivedFilter) => {
+    if (includeArchivedFilter || !hideArchived) {
+      return query;
+    }
+
+    let retry = supabase
+      .from("reservations")
+      .select(RESERVATION_DETAIL_SELECT)
+      .eq("common_areas.condominium_id", condominiumId)
+      .order("start_at", { ascending: true });
+
+    if (options?.commonAreaId) {
+      retry = retry.eq("common_area_id", options.commonAreaId);
+    }
+
+    if (options?.unitId) {
+      retry = retry.eq("unit_id", options.unitId);
+    } else if (options?.unitIds) {
+      retry = retry.in("unit_id", options.unitIds);
+    }
+
+    if (options?.unitCondominiumId) {
+      retry = retry.eq("units.towers.condominium_id", options.unitCondominiumId);
+    }
+
+    if (options?.status && options.status !== "all") {
+      retry = retry.eq("status", options.status);
+    }
+
+    if (options?.from) {
+      retry = retry.gte("start_at", options.from);
+    }
+
+    if (options?.to) {
+      retry = retry.lte("start_at", options.to);
+    }
+
+    return restrictQueryToOccupantSince(retry, options?.occupantSinceByUnit);
+  });
 
   if (error) {
     return serviceError(mapSupabaseError(error));
@@ -320,28 +381,37 @@ export async function listReservationsForContext(
 export async function listUpcomingReservationsByCondominium(
   condominiumId: string,
   limit = 5,
-  options?: Pick<ReservationListOptions, "unitId" | "unitIds">,
+  options?: Pick<ReservationListOptions, "unitId" | "unitIds" | "occupantSinceByUnit" | "hideArchived">,
 ): Promise<ServiceResult<ReservationWithDetails[]>> {
   await purgeEndedClassReservations();
   const supabase = await createClient();
   const now = new Date().toISOString();
 
-  let query = supabase
-    .from("reservations")
-    .select(RESERVATION_DETAIL_SELECT)
-    .eq("common_areas.condominium_id", condominiumId)
-    .gte("start_at", now)
-    .in("status", ["pending", "approved"])
-    .order("start_at", { ascending: true })
-    .limit(limit);
+  const load = (hideArchived: boolean) => {
+    let query = supabase
+      .from("reservations")
+      .select(RESERVATION_DETAIL_SELECT)
+      .eq("common_areas.condominium_id", condominiumId)
+      .gte("start_at", now)
+      .in("status", ["pending", "approved"])
+      .order("start_at", { ascending: true })
+      .limit(limit);
 
-  if (options?.unitId) {
-    query = query.eq("unit_id", options.unitId);
-  } else if (options?.unitIds) {
-    query = query.in("unit_id", options.unitIds);
-  }
+    if (options?.unitId) {
+      query = query.eq("unit_id", options.unitId);
+    } else if (options?.unitIds) {
+      query = query.in("unit_id", options.unitIds);
+    }
 
-  const { data, error } = await query;
+    query = restrictQueryToOccupantSince(query, options?.occupantSinceByUnit);
+    if (hideArchived) {
+      query = query.is("archived_at", null);
+    }
+
+    return query;
+  };
+
+  const { data, error } = await runReservationQuery(Boolean(options?.hideArchived), load);
 
   if (error) {
     return serviceError(mapSupabaseError(error));
@@ -353,25 +423,34 @@ export async function listUpcomingReservationsByCondominium(
 export async function listRecentReservationsByCondominium(
   condominiumId: string,
   limit = 5,
-  options?: Pick<ReservationListOptions, "unitId" | "unitIds">,
+  options?: Pick<ReservationListOptions, "unitId" | "unitIds" | "occupantSinceByUnit" | "hideArchived">,
 ): Promise<ServiceResult<ReservationWithDetails[]>> {
   await purgeEndedClassReservations();
   const supabase = await createClient();
 
-  let query = supabase
-    .from("reservations")
-    .select(RESERVATION_DETAIL_SELECT)
-    .eq("common_areas.condominium_id", condominiumId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+  const load = (hideArchived: boolean) => {
+    let query = supabase
+      .from("reservations")
+      .select(RESERVATION_DETAIL_SELECT)
+      .eq("common_areas.condominium_id", condominiumId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
 
-  if (options?.unitId) {
-    query = query.eq("unit_id", options.unitId);
-  } else if (options?.unitIds) {
-    query = query.in("unit_id", options.unitIds);
-  }
+    if (options?.unitId) {
+      query = query.eq("unit_id", options.unitId);
+    } else if (options?.unitIds) {
+      query = query.in("unit_id", options.unitIds);
+    }
 
-  const { data, error } = await query;
+    query = restrictQueryToOccupantSince(query, options?.occupantSinceByUnit);
+    if (hideArchived) {
+      query = query.is("archived_at", null);
+    }
+
+    return query;
+  };
+
+  const { data, error } = await runReservationQuery(Boolean(options?.hideArchived), load);
 
   if (error) {
     return serviceError(mapSupabaseError(error));
@@ -382,7 +461,7 @@ export async function listRecentReservationsByCondominium(
 
 export async function countReservationsByStatusForCondominium(
   condominiumId: string,
-  options?: Pick<ReservationListOptions, "unitId" | "unitIds">,
+  options?: Pick<ReservationListOptions, "unitId" | "unitIds" | "occupantSinceByUnit" | "hideArchived">,
 ): Promise<ServiceResult<Record<ReservationStatus, number>>> {
   await purgeEndedClassReservations();
   const supabase = await createClient();
@@ -411,7 +490,29 @@ export async function countReservationsByStatusForCondominium(
         query = query.in("unit_id", options.unitIds);
       }
 
-      const { count, error } = await query;
+      query = restrictQueryToOccupantSince(query, options?.occupantSinceByUnit);
+      if (options?.hideArchived) {
+        query = query.is("archived_at", null);
+      }
+
+      let counted = await query;
+      if (counted.error && options?.hideArchived && isMissingColumnError(counted.error, "archived_at")) {
+        let retry = supabase
+          .from("reservations")
+          .select("id, common_areas!inner(condominium_id)", { count: "exact", head: true })
+          .eq("common_areas.condominium_id", condominiumId)
+          .eq("status", status);
+
+        if (options?.unitId) {
+          retry = retry.eq("unit_id", options.unitId);
+        } else if (options?.unitIds) {
+          retry = retry.in("unit_id", options.unitIds);
+        }
+
+        counted = await restrictQueryToOccupantSince(retry, options?.occupantSinceByUnit);
+      }
+
+      const { count, error } = counted;
 
       return { status, count, error };
     }),

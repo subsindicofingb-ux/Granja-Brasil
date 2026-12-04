@@ -76,7 +76,7 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
               units={panelResult.data.units}
               condominiumNamesById={panelResult.data.condominiumNamesById}
               mode="create"
-              defaultValues={{ unitId: preselectedUnitId }}
+              defaultValues={{ unitId: preselectedUnitId, type: requestedType ?? "owner" }}
             />
           </CardContent>
         </Card>
@@ -123,7 +123,7 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
               condominiumNamesById={panel.condominiumNamesById}
               mode="create"
               accessDevicesByCondominiumId={accessDevicesByCondominiumId}
-              defaultValues={{ unitId: preselectedUnitId }}
+              defaultValues={{ unitId: preselectedUnitId, type: requestedType ?? "owner" }}
             />
           </CardContent>
         </Card>
@@ -170,7 +170,10 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
               commercial={commercial}
               accessDevices={accessDevices}
               defaultAccessDeviceIds={defaultAccessDeviceIds}
-              defaultValues={{ unitId: preselectedUnitId, type: commercialType }}
+              defaultValues={{
+                unitId: preselectedUnitId,
+                type: commercial ? commercialType : (requestedType ?? "owner"),
+              }}
             />
         </CardContent>
       </Card>

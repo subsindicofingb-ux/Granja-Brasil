@@ -7,6 +7,7 @@ import {
   canViewClassAttendance,
 } from "@/lib/reservations/create-permission";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
+import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
 import { listReservableCommonAreasForContext } from "@/lib/services/common-areas";
 import { listCondominiums } from "@/lib/services/condominiums-admin";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/lib/reservations/class-booking";
 import { getLocalDateKey, localDateTimeToIso } from "@/lib/reservations/timezone";
 import { formatUnitWithTower } from "@/lib/residents/labels";
-import { RESERVATION_STATUS, type ReservationStatus } from "@/lib/constants";
+import { RESERVATION_STATUS, ROLES, type ReservationStatus } from "@/lib/constants";
 import { isValidUuid, formatDate, formatDateTime } from "@/lib/utils";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { TableSkeleton } from "@/components/shared/loading-skeleton";
@@ -132,6 +133,15 @@ async function ReservationsContent({
           status,
           ...(viewMode === "agenda" ? getAgendaRange() : {}),
           ...unitQuery,
+          ...(access.role === ROLES.RESIDENT
+            ? {
+                occupantSinceByUnit: await getOccupantSinceByUnit(
+                  access.profile.id,
+                  access.condominium.id,
+                ),
+                hideArchived: true,
+              }
+            : {}),
         }),
   ]);
 
