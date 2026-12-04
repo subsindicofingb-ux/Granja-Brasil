@@ -31,6 +31,18 @@ function announcementHasTargetProfiles(
   return Boolean(announcement.target_profile_id) || targetProfileIds.length > 0;
 }
 
+/** Aviso dirigido a pessoas escolhidas. Não entra no mural compartilhado. */
+export function isDirectMessageAnnouncement(
+  announcement: Pick<AnnouncementRecord, "target_profile_id"> & {
+    target_profile_ids?: string[];
+  },
+): boolean {
+  return announcementHasTargetProfiles(
+    announcement,
+    announcement.target_profile_ids ?? [],
+  );
+}
+
 function announcementTargetsProfile(
   announcement: Pick<AnnouncementRecord, "target_profile_id">,
   targetProfileIds: string[],
@@ -72,6 +84,11 @@ export function isAnnouncementVisibleInContext(
     return addressedToViewer;
   }
 
+  // Destinatário específico: só quem recebeu e quem escreveu. Nenhuma equipe vê.
+  if (announcementHasTargetProfiles(announcement, targetProfileIds)) {
+    return addressedToViewer;
+  }
+
   if (announcement.staff_only) {
     if (announcement.created_by === context.profileId) {
       return true;
@@ -92,26 +109,6 @@ export function isAnnouncementVisibleInContext(
 
     // Morador → síndico local: visível só no condomínio de origem (Granja não vê).
     if (isLocalToContext) {
-      return true;
-    }
-
-    return false;
-  }
-
-  if (announcementHasTargetProfiles(announcement, targetProfileIds)) {
-    if (announcementTargetsProfile(announcement, targetProfileIds, context.profileId)) {
-      return true;
-    }
-
-    if (announcement.created_by === context.profileId) {
-      return true;
-    }
-
-    if (context.isStaff && isLocalToContext) {
-      return true;
-    }
-
-    if (context.isStaff && isGranjaSource && isGranjaContext) {
       return true;
     }
 

@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getSupabasePublicEnv, getSupabaseServiceRoleKey } from "@/lib/supabase/env";
 import {
   filterAnnouncementsForContext,
+  isDirectMessageAnnouncement,
   type AnnouncementViewContext,
 } from "@/lib/announcements/context-visibility";
 import { matchesAnnouncementCondominiumFilter } from "@/lib/announcements/targeting";
@@ -309,7 +310,19 @@ export async function listRecentAnnouncementsByCondominium(
     ),
     viewContext,
     granjaCondominiumId,
-  ).slice(0, limit);
+  )
+    .filter((announcement) => {
+      if (!isDirectMessageAnnouncement(announcement)) {
+        return true;
+      }
+
+      const targetProfileIds =
+        announcement.target_profile_ids ??
+        (announcement.target_profile_id ? [announcement.target_profile_id] : []);
+
+      return targetProfileIds.includes(viewContext.profileId);
+    })
+    .slice(0, limit);
 
   return serviceOk(announcements);
 }
