@@ -525,7 +525,16 @@ export async function signUpAction(
 
   try {
     const admin = createAdminClient();
-    let userId: string;
+    let userId = "";
+    let createdNewUser = false;
+
+    const discardNewUser = async () => {
+      if (!createdNewUser || !userId) {
+        return;
+      }
+
+      await admin.auth.admin.deleteUser(userId).catch(() => undefined);
+    };
 
     if (isGoogleSignUp) {
       const oauthUser = await getAuthUser();
@@ -584,6 +593,7 @@ export async function signUpAction(
         }
 
         userId = created.user.id;
+        createdNewUser = true;
 
         const requestHeaders = await headers();
         const preferredOrigin = requestHeaders.get("origin");
@@ -622,6 +632,7 @@ export async function signUpAction(
     );
 
     if (profileError) {
+      await discardNewUser();
       return { error: formatAuthError(profileError.message) };
     }
 
@@ -637,6 +648,7 @@ export async function signUpAction(
     });
 
     if (!uploadResult.ok) {
+      await discardNewUser();
       return { error: uploadResult.error };
     }
 
@@ -665,10 +677,11 @@ export async function signUpAction(
       Boolean(requestResult.error?.includes("solicitação pendente"));
 
     if (!requestResult.ok && !pendingAlreadyExists) {
+      await discardNewUser();
       return {
         error:
           requestResult.error ??
-          "Conta criada, mas não foi possível enviar a solicitação ao condomínio. Entre em contato com o síndico.",
+          "Não foi possível enviar a solicitação ao condomínio. A conta de teste não foi mantida. Tente o cadastro novamente.",
       };
     }
 

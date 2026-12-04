@@ -63,7 +63,9 @@ export default async function PendingApprovalPage() {
             {SIGNUP_WELCOME_TITLE}, {firstName}
           </h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground sm:text-base">
-            {PENDING_APPROVAL_MESSAGE}
+            {pendingRequests.length > 0
+              ? PENDING_APPROVAL_MESSAGE
+              : "Sua conta existe, mas nenhuma solicitação foi enviada ao condomínio. O responsável não recebeu aviso deste acesso."}
           </p>
           <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{session.user.email}</p>
         </section>
@@ -94,11 +96,11 @@ export default async function PendingApprovalPage() {
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                Se você ainda não fez o cadastro com pré-qualificação,{" "}
+                Entrar no sistema não envia a solicitação. Conclua de novo o{" "}
                 <Link href="/signup" className="font-medium text-primary hover:underline">
-                  crie uma nova conta
+                  cadastro
                 </Link>{" "}
-                informando condomínio e unidade.
+                com o mesmo e-mail, escolhendo o condomínio e a unidade. Só então o responsável recebe o aviso.
               </p>
             )}
           </CardContent>
