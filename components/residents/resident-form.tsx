@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { createResidentAction, updateResidentAction } from "@/lib/actions/residents";
 import {
+  COMMERCIAL_RESIDENT_TYPE_OPTIONS,
   RESIDENT_TYPE_OPTIONS,
   formatUnitOptionLabel,
 } from "@/lib/residents/labels";
@@ -22,6 +23,7 @@ interface ResidentFormProps {
   condoSlug: string;
   units: UnitWithTower[];
   mode: "create" | "edit";
+  commercial?: boolean;
   condominiumNamesById?: Record<string, string>;
   accessDevices?: AccessDeviceOption[];
   accessDevicesByCondominiumId?: Record<string, AccessDeviceOption[]>;
@@ -41,6 +43,7 @@ export function ResidentForm({
   condoSlug,
   units,
   mode,
+  commercial = false,
   condominiumNamesById,
   accessDevices = [],
   accessDevicesByCondominiumId,
@@ -51,6 +54,7 @@ export function ResidentForm({
   const [state, formAction, pending] = useActionState(action, {});
   const [selectedUnitId, setSelectedUnitId] = useState(defaultValues?.unitId ?? "");
 
+  const typeOptions = commercial ? COMMERCIAL_RESIDENT_TYPE_OPTIONS : RESIDENT_TYPE_OPTIONS;
   const selectedUnit = useMemo(
     () => units.find((unit) => unit.id === selectedUnitId),
     [units, selectedUnitId],
@@ -80,7 +84,7 @@ export function ResidentForm({
   if (units.length === 0) {
     return (
       <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        Cadastre unidades antes de registrar moradores.{" "}
+        Cadastre unidades antes de registrar {commercial ? "pessoas" : "moradores"}.{" "}
         <Link href={`/app/${condoSlug}/units/new`} className="font-medium underline">
           Nova unidade
         </Link>
@@ -100,7 +104,7 @@ export function ResidentForm({
 
       <FormAlert error={state.error} success={state.success} />
 
-      <PhotoField label="Foto do morador" currentPhotoUrl={defaultValues?.photoUrl} />
+      <PhotoField label={commercial ? "Foto" : "Foto do morador"} currentPhotoUrl={defaultValues?.photoUrl} />
 
       <div className="space-y-2">
         <Label htmlFor="full_name">Nome completo</Label>
@@ -135,7 +139,7 @@ export function ResidentForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="type">Tipo de morador</Label>
+        <Label htmlFor="type">{commercial ? "Tipo" : "Tipo de morador"}</Label>
         <select
           id="type"
           name="type"
@@ -143,7 +147,7 @@ export function ResidentForm({
           defaultValue={defaultValues?.type ?? "owner"}
           required
         >
-          {RESIDENT_TYPE_OPTIONS.map((option) => (
+          {typeOptions.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -186,7 +190,13 @@ export function ResidentForm({
 
       <div className="flex gap-2 pt-2">
         <Button type="submit" disabled={pending}>
-          {pending ? "Salvando..." : mode === "create" ? "Criar morador" : "Salvar alterações"}
+          {pending
+            ? "Salvando..."
+            : mode === "create"
+              ? commercial
+                ? "Cadastrar"
+                : "Criar morador"
+              : "Salvar alterações"}
         </Button>
         <Button variant="outline" asChild>
           <Link href={`/app/${condoSlug}/residents`}>Cancelar</Link>

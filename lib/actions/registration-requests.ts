@@ -291,7 +291,7 @@ export async function notifyNewRegistrationRequest(input: {
   email: string;
   unitLabel: string;
   profileType: import("@/lib/constants").RegistrationProfileType;
-  residentType: "owner" | "tenant" | "dependent" | "responsible";
+  residentType: import("@/lib/constants").ResidentType;
   source?: "doorman" | "signup";
   fulfilledImmediately?: boolean;
   accessDeviceNames?: string[];

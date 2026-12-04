@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { requireCondoPermission } from "@/lib/auth/access";
 import { isEmployeeLimitedConsult } from "@/lib/auth/employee-consult";
 import { canManageInCategory } from "@/lib/auth/permission-matrix";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { loadGeneralCondoPanelData } from "@/lib/condominiums/general-condo-data";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
@@ -37,20 +38,24 @@ async function ResidentsHeader({ condoSlug }: { condoSlug: string }) {
     { redirectTo: `/app/${condoSlug}` },
   );
 
+  const commercial = isCommercialCondominium(access.condominium);
+
   return (
     <PageHeader
-      title="Moradores"
+      title={commercial ? "Pessoas" : "Moradores"}
       description={
-        access.permissions.canConsultResidents && !access.permissions.canManageResidents
-          ? "Consulta de moradores cadastrados nas unidades."
-          : "Proprietários, inquilinos, moradores e responsáveis."
+        commercial
+          ? "Funcionários, proprietários e locatários."
+          : access.permissions.canConsultResidents && !access.permissions.canManageResidents
+            ? "Consulta de moradores cadastrados nas unidades."
+            : "Proprietários, inquilinos, moradores e responsáveis."
       }
       action={
         access.permissions.canManageResidents ? (
           <Button asChild>
             <Link href={`/app/${condoSlug}/residents/new`}>
               <Plus className="h-4 w-4" />
-              Novo morador
+              {commercial ? "Nova pessoa" : "Novo morador"}
             </Link>
           </Button>
         ) : access.permissions.canRegisterResidentsWithApproval ? (
@@ -84,6 +89,7 @@ async function ResidentsContent({
     { redirectTo: `/app/${condoSlug}` },
   );
   const limitedConsult = isEmployeeLimitedConsult(access.role);
+  const commercial = isCommercialCondominium(access.condominium);
   const useAdmin = limitedConsult;
   const isGeneralCondoPage = isGeneralCondominium(condoSlug);
 
@@ -196,7 +202,7 @@ async function ResidentsContent({
                   <>
                     <MobileRecordRow label="Tipo">
                       <Badge className="border bg-background">
-                        {getResidentTypeLabel(resident.type)}
+                        {getResidentTypeLabel(resident.type, { commercial })}
                       </Badge>
                     </MobileRecordRow>
                     <MobileRecordRow label="Contato">
@@ -238,7 +244,7 @@ async function ResidentsContent({
                           <>
                             <td className="px-4 py-3">
                               <Badge className="border bg-background">
-                                {getResidentTypeLabel(resident.type)}
+                                {getResidentTypeLabel(resident.type, { commercial })}
                               </Badge>
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">
@@ -341,7 +347,7 @@ async function ResidentsContent({
                   <>
                     <MobileRecordRow label="Tipo">
                       <Badge className="border bg-background">
-                        {getResidentTypeLabel(resident.type)}
+                        {getResidentTypeLabel(resident.type, { commercial })}
                       </Badge>
                     </MobileRecordRow>
                     <MobileRecordRow label="Contato">
@@ -383,7 +389,7 @@ async function ResidentsContent({
                           <>
                             <td className="px-4 py-3">
                               <Badge className="border bg-background">
-                                {getResidentTypeLabel(resident.type)}
+                                {getResidentTypeLabel(resident.type, { commercial })}
                               </Badge>
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">
@@ -471,13 +477,21 @@ async function ResidentsContent({
           <EmptyState
             title={
               unitId || towerId || searchQuery
-                ? "Nenhum morador neste filtro"
-                : "Nenhum morador cadastrado"
+                ? commercial
+                  ? "Nenhuma pessoa neste filtro"
+                  : "Nenhum morador neste filtro"
+                : commercial
+                  ? "Nenhuma pessoa cadastrada"
+                  : "Nenhum morador cadastrado"
             }
             description={
               unitId || towerId || searchQuery
-                ? "Não há moradores para os filtros selecionados."
-                : "Cadastre o primeiro morador do condomínio."
+                ? commercial
+                  ? "Não há pessoas para os filtros selecionados."
+                  : "Não há moradores para os filtros selecionados."
+                : commercial
+                  ? "Cadastre funcionário, proprietário ou locatário."
+                  : "Cadastre o primeiro morador do condomínio."
             }
             action={
             access.permissions.canManageResidents ? (
@@ -489,7 +503,7 @@ async function ResidentsContent({
                       : `/app/${condoSlug}/residents/new`
                   }
                 >
-                  Novo morador
+                  {commercial ? "Nova pessoa" : "Novo morador"}
                 </Link>
               </Button>
             ) : undefined
@@ -508,7 +522,7 @@ async function ResidentsContent({
                 <>
                   <MobileRecordRow label="Tipo">
                     <Badge className="border bg-background">
-                      {getResidentTypeLabel(resident.type)}
+                      {getResidentTypeLabel(resident.type, { commercial })}
                     </Badge>
                   </MobileRecordRow>
                   <MobileRecordRow label="Contato">
@@ -550,7 +564,7 @@ async function ResidentsContent({
                         <>
                           <td className="px-4 py-3">
                             <Badge className="border bg-background">
-                              {getResidentTypeLabel(resident.type)}
+                              {getResidentTypeLabel(resident.type, { commercial })}
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">

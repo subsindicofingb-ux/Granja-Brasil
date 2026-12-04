@@ -56,6 +56,7 @@ export type ResidentDashboardProps = {
   vehicleRequests: ResidentVehicleRequest[];
   notificationAlertCount?: number;
   pendingCorrespondence?: CorrespondenceNotice[];
+  isCommercial?: boolean;
 };
 
 function getFirstName(fullName: string): string {
@@ -86,6 +87,7 @@ export function ResidentDashboard({
   vehicleRequests,
   notificationAlertCount = 0,
   pendingCorrespondence = [],
+  isCommercial = false,
 }: ResidentDashboardProps) {
   const base = `/app/${condoSlug}`;
   const firstName = getFirstName(residentName);
@@ -106,7 +108,7 @@ export function ResidentDashboard({
 
   const quickActions: QuickAction[] = [];
 
-  if (permissions.canManageReservations) {
+  if (!isCommercial && permissions.canManageReservations) {
     quickActions.push({
       title: "Reservar espaço",
       description: "Salão, churrasqueira e áreas comuns",
@@ -239,7 +241,7 @@ export function ResidentDashboard({
     });
   }
 
-  if (awaitingReceiptCount > 0) {
+  if (!isCommercial && awaitingReceiptCount > 0) {
     attentionItems.push({
       message: `${awaitingReceiptCount} reserva(s) aguardando envio de recibo.`,
       href: `${base}/reservations?status=${RESERVATION_STATUS.AWAITING_RECEIPT}`,
@@ -248,7 +250,7 @@ export function ResidentDashboard({
     });
   }
 
-  if (pendingCount > 0) {
+  if (!isCommercial && pendingCount > 0) {
     attentionItems.push({
       message: `${pendingCount} reserva(s) aguardando aprovação.`,
       href: `${base}/reservations?status=${RESERVATION_STATUS.PENDING}`,
@@ -265,15 +267,19 @@ export function ResidentDashboard({
           Olá, {firstName}
         </h2>
         <p className="mt-2 max-w-2xl text-base text-slate-600">
-          Aqui você acompanha avisos, reservas e visitas do{" "}
+          {isCommercial
+            ? "Aqui você acompanha avisos e o contato com o condomínio "
+            : "Aqui você acompanha avisos, reservas e visitas do "}
           <span className="font-medium text-slate-800">{condominiumName}</span>.
         </p>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium text-muted-foreground">Próximas reservas</p>
-            <p className="mt-1 text-2xl font-bold">{upcomingReservations.length}</p>
-          </div>
+          {!isCommercial && (
+            <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
+              <p className="text-xs font-medium text-muted-foreground">Próximas reservas</p>
+              <p className="mt-1 text-2xl font-bold">{upcomingReservations.length}</p>
+            </div>
+          )}
           <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
             <p className="text-xs font-medium text-muted-foreground">Avisos não lidos</p>
             <p className="mt-1 text-2xl font-bold">{unreadAnnouncementCount}</p>
@@ -305,12 +311,14 @@ export function ResidentDashboard({
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base font-semibold text-slate-900">O que você precisa?</h3>
-          <Link
-            href={`${base}/reservations`}
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            Ver minhas reservas
-          </Link>
+          {!isCommercial && (
+            <Link
+              href={`${base}/reservations`}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Ver minhas reservas
+            </Link>
+          )}
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {quickActions.map((action) => {
@@ -378,7 +386,8 @@ export function ResidentDashboard({
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={isCommercial ? "grid gap-6" : "grid gap-6 lg:grid-cols-2"}>
+        {!isCommercial && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">Próximas reservas</CardTitle>
@@ -410,6 +419,7 @@ export function ResidentDashboard({
             )}
           </CardContent>
         </Card>
+        )}
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">

@@ -15,7 +15,7 @@ export type MembershipRole =
   | "doorman"
   | "staff";
 
-export type ResidentType = "owner" | "tenant" | "dependent" | "responsible";
+export type ResidentType = "owner" | "tenant" | "dependent" | "responsible" | "employee";
 
 export type ReservationStatus =
   | "awaiting_receipt"

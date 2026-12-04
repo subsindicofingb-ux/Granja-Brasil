@@ -3,6 +3,7 @@ import {
   canAccessCategoryNav,
   type PermissionCategoryId,
 } from "@/lib/auth/permission-matrix";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { NAV_ITEMS, ROLES, type NavItem } from "@/lib/constants";
 
@@ -134,6 +135,13 @@ function hasCategoryNavAccess(access: CondoAccess, category: PermissionCategoryI
 }
 
 function isNavItemVisible(access: CondoAccess, item: NavItem): boolean {
+  if (
+    isCommercialCondominium(access.condominium) &&
+    (item.href === "areas" || item.href === "reservations")
+  ) {
+    return false;
+  }
+
   if (!item.visible) {
     return true;
   }
@@ -151,5 +159,13 @@ function isNavItemVisible(access: CondoAccess, item: NavItem): boolean {
 }
 
 export function getVisibleNavItems(access: CondoAccess): NavItem[] {
-  return NAV_ITEMS.filter((item) => isNavItemVisible(access, item));
+  const commercial = isCommercialCondominium(access.condominium);
+
+  return NAV_ITEMS.filter((item) => isNavItemVisible(access, item)).map((item) => {
+    if (commercial && item.href === "residents") {
+      return { ...item, label: "Pessoas" };
+    }
+
+    return item;
+  });
 }

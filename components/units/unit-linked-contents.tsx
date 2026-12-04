@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/shared/page-shell";
 import { formatDateTime } from "@/lib/utils";
 
 const RESIDENT_SECTION_ORDER: ResidentType[] = [
+  RESIDENT_TYPES.EMPLOYEE,
   RESIDENT_TYPES.OWNER,
   RESIDENT_TYPES.TENANT,
   RESIDENT_TYPES.DEPENDENT,

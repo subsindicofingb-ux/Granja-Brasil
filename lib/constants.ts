@@ -26,6 +26,7 @@ export const RESIDENT_TYPES = {
   TENANT: "tenant",
   DEPENDENT: "dependent",
   RESPONSIBLE: "responsible",
+  EMPLOYEE: "employee",
 } as const;
 
 export type ResidentType = (typeof RESIDENT_TYPES)[keyof typeof RESIDENT_TYPES];

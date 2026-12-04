@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/member-roles";
 import { canCreateInCategory, canManageInCategory, canViewInCategory } from "@/lib/auth/permission-matrix";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condominiums/display";
 import { buildAnnouncementViewContext } from "@/lib/announcements/context-visibility";
 import { getDashboardData, getGeneralCondominiumOverviewMetrics } from "@/lib/services/dashboard";
@@ -127,6 +128,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       ? null
       : unitFilter;
   const isGeneralCondoDashboard = isGeneralCondominium(condoSlug);
+  const isCommercialCondo = isCommercialCondominium(access.condominium);
   const viewerIsSuperAdmin =
     access.role === ROLES.SUPER_ADMIN || (await isSuperAdmin());
   const isGranjaAdministrationDashboard =
@@ -268,6 +270,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
         vehicleRequests={vehicleRequests}
         notificationAlertCount={notificationAlertCount}
         pendingCorrespondence={pendingCorrespondence}
+        isCommercial={isCommercialCondo}
       />
     );
   }
@@ -332,6 +335,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
           pendingCorrespondenceResult.ok ? (pendingCorrespondenceResult.data ?? 0) : 0
         }
         waterMeterPanels={waterMeterPanels}
+        isCommercial={isCommercialCondo}
       />
     );
   }
@@ -382,35 +386,64 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
         : [0, 0, 0];
 
   const quickActions = [
-    {
-      label: "Cadastrar unidade",
-      href: `${base}/units/new`,
-      allowed: canManageInCategory(access, "structure"),
-    },
-    {
-      label: "Cadastrar morador",
-      href: `${base}/residents/new`,
-      allowed: access.permissions.canManageResidents,
-    },
-    {
-      label: "Cadastrar espaço comum",
-      href: `${base}/areas/new`,
-      allowed: canCreateInCategory(access, "areas"),
-    },
-    ...getAssignableMemberRoles(access.role)
-      .filter((role) => !isGranjaOnlyMemberRole(role) && role !== ROLES.RESIDENT)
-      .map((role) => ({
-        label: `Cadastrar ${getMemberRoleLabel(role).toLowerCase()}`,
-        href: `${base}/settings/members?role=${role}`,
-        allowed: access.permissions.canManageMembers,
-      })),
-    ...getAssignableMemberRoles(access.role)
-      .filter((role) => isGranjaOnlyMemberRole(role))
-      .map((role) => ({
+    ...(isCommercialCondo
+      ? [
+          {
+            label: "Cadastrar funcionário",
+            href: `${base}/residents/new?type=employee`,
+            allowed: access.permissions.canManageResidents,
+          },
+          {
+            label: "Cadastrar proprietário",
+            href: `${base}/residents/new?type=owner`,
+            allowed: access.permissions.canManageResidents,
+          },
+          {
+            label: "Cadastrar locatário",
+            href: `${base}/residents/new?type=tenant`,
+            allowed: access.permissions.canManageResidents,
+          },
+          {
+            label: "Cadastrar veículo",
+            href: `${base}/vehicles/new`,
+            allowed: access.permissions.canManageVehicles,
+          },
+        ]
+      : [
+          {
+            label: "Cadastrar unidade",
+            href: `${base}/units/new`,
+            allowed: canManageInCategory(access, "structure"),
+          },
+          {
+            label: "Cadastrar morador",
+            href: `${base}/residents/new`,
+            allowed: access.permissions.canManageResidents,
+          },
+          {
+            label: "Cadastrar espaço comum",
+            href: `${base}/areas/new`,
+            allowed: canCreateInCategory(access, "areas"),
+          },
+        ]),
+    ...(isCommercialCondo
+      ? []
+      : getAssignableMemberRoles(access.role)
+          .filter((role) => !isGranjaOnlyMemberRole(role) && role !== ROLES.RESIDENT)
+          .map((role) => ({
+            label: `Cadastrar ${getMemberRoleLabel(role).toLowerCase()}`,
+            href: `${base}/settings/members?role=${role}`,
+            allowed: access.permissions.canManageMembers,
+          }))),
+    ...(isCommercialCondo
+      ? []
+      : getAssignableMemberRoles(access.role)
+          .filter((role) => isGranjaOnlyMemberRole(role))
+          .map((role) => ({
         label: `Cadastrar ${getMemberRoleLabel(role).toLowerCase()}`,
         href: `${base}/settings/members?role=${role}`,
         allowed: access.permissions.canManageMembers && access.role === ROLES.SUPER_ADMIN,
-      })),
+      }))),
   ]
     .filter((action) => action.allowed)
     .map(({ label, href }) => ({ label, href }));
@@ -421,6 +454,7 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
       condominiumName={access.condominium.name}
       roleLabel={access.permissions.label}
       isGeneralCondo={isGeneralCondoDashboard}
+      isCommercial={isCommercialCondo}
       permissions={access.permissions}
       generalOverview={generalOverview}
       upcomingReservations={upcomingReservations}

@@ -1,4 +1,5 @@
 import { getGranjaCondoSlug } from "@/lib/constants";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { createClient } from "@/lib/supabase/server";
 
@@ -56,9 +57,13 @@ export async function isEligibleForGranjaSharedCommonAreas(
   const supabase = await createClient();
   const { data } = await supabase
     .from("condominiums")
-    .select("is_commercial")
+    .select("is_commercial, name, slug")
     .eq("id", context.condominiumId)
     .maybeSingle();
 
-  return !data?.is_commercial;
+  return !isCommercialCondominium({
+    name: data?.name,
+    slug: data?.slug ?? context.condominiumSlug,
+    isCommercial: data?.is_commercial,
+  });
 }

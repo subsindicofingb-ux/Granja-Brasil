@@ -35,6 +35,7 @@ export type DoormanDashboardProps = {
   pendingCorrespondenceCount: number;
   waterMeterPanels: WaterMeterCondominiumPanel[];
   isGranjaSource?: boolean;
+  isCommercial?: boolean;
 };
 
 type QuickAction = {
@@ -56,6 +57,7 @@ export function DoormanDashboard({
   pendingCorrespondenceCount,
   waterMeterPanels,
   isGranjaSource = false,
+  isCommercial = false,
 }: DoormanDashboardProps) {
   const base = `/app/${condoSlug}`;
   const unreadAnnouncementCount = unreadAnnouncementIds.length;
@@ -82,7 +84,7 @@ export function DoormanDashboard({
 
   const quickActions: QuickAction[] = [];
 
-  if (permissions.canManageReservations) {
+  if (!isCommercial && permissions.canManageReservations) {
     quickActions.push({
       title: "Nova reserva",
       description: "Agendar espaço comum do condomínio",

@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireCondoPermission } from "@/lib/auth/access";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
+import type { ResidentType } from "@/lib/constants";
 import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel";
 import { loadGeneralCondoPanelData } from "@/lib/condominiums/general-condo-data";
 import { listUnitsByCondominium } from "@/lib/services/units";
@@ -18,12 +20,13 @@ import { isValidUuid } from "@/lib/utils";
 
 interface NewResidentPageProps {
   params: Promise<{ condoSlug: string }>;
-  searchParams: Promise<{ unit?: string; condominium?: string }>;
+  searchParams: Promise<{ unit?: string; condominium?: string; type?: string }>;
 }
 
 export default async function NewResidentPage({ params, searchParams }: NewResidentPageProps) {
   const { condoSlug } = await params;
-  const { unit: preselectedUnit, condominium: preselectedCondominiumSlug } = await searchParams;
+  const { unit: preselectedUnit, condominium: preselectedCondominiumSlug, type } =
+    await searchParams;
   const preselectedUnitId = isValidUuid(preselectedUnit) ? preselectedUnit : undefined;
   const isGeneralCondo = isGeneralCondominium(condoSlug);
 
@@ -32,6 +35,13 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
     (ctx) => ctx.permissions.canManageResidents,
     { redirectTo: `/app/${condoSlug}/residents` },
   );
+  const commercial = isCommercialCondominium(access.condominium);
+  const requestedType = (["employee", "owner", "tenant"] as const).includes(
+    type as "employee" | "owner" | "tenant",
+  )
+    ? (type as ResidentType)
+    : undefined;
+  const commercialType = commercial ? (requestedType ?? "employee") : undefined;
 
   if (isGeneralCondo) {
     const panelResult = await loadGeneralCondoPanelData({
@@ -139,24 +149,29 @@ export default async function NewResidentPage({ params, searchParams }: NewResid
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      <PageHeader
-        title="Novo morador"
-        description="Cadastre um morador vinculado a uma unidade."
-      />
+        <PageHeader
+          title={commercial ? "Nova pessoa" : "Novo morador"}
+          description={
+            commercial
+              ? "Cadastre funcionário, proprietário ou locatário."
+              : "Cadastre um morador vinculado a uma unidade."
+          }
+        />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Dados do morador</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ResidentForm
-            condoSlug={condoSlug}
-            units={unitsResult.data}
-            mode="create"
-            accessDevices={accessDevices}
-            defaultAccessDeviceIds={defaultAccessDeviceIds}
-            defaultValues={{ unitId: preselectedUnitId }}
-          />
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">{commercial ? "Dados" : "Dados do morador"}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ResidentForm
+              condoSlug={condoSlug}
+              units={unitsResult.data}
+              mode="create"
+              commercial={commercial}
+              accessDevices={accessDevices}
+              defaultAccessDeviceIds={defaultAccessDeviceIds}
+              defaultValues={{ unitId: preselectedUnitId, type: commercialType }}
+            />
         </CardContent>
       </Card>
     </div>

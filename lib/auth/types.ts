@@ -12,6 +12,7 @@ export type CondoSummary = {
   id: string;
   name: string;
   slug: string;
+  isCommercial?: boolean;
 };
 
 export type MembershipWithCondo = {

@@ -29,6 +29,7 @@ import { isSlotBasedArea } from "@/lib/reservations/slot-booking";
 import { canCancelReservation } from "@/lib/reservations/validate-booking";
 import { uploadCondoImage } from "@/lib/storage/upload-image";
 import { parseReservationFormData, reservationHandoverSchema } from "@/lib/validations/reservation.schema";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { getGranjaCondoSlug, ROLES } from "@/lib/constants";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { getGranjaCondominiumId } from "@/lib/condominiums/granja-shared-areas";
@@ -85,6 +86,10 @@ export async function createReservationAction(
 ): Promise<AuthActionState> {
   const condoSlug = String(formData.get("condo_slug") ?? "");
   const access = await requireCondoAccess(condoSlug);
+
+  if (isCommercialCondominium(access.condominium)) {
+    return { error: "Espaço comercial não reserva áreas comuns da Granja." };
+  }
 
   if (!canCreateReservations(access)) {
     return { error: "Sem permissão para criar reservas." };
@@ -524,6 +529,10 @@ export async function setClassAttendanceAction(
   const attended = String(formData.get("attended") ?? "") === "true";
 
   const access = await requireCondoAccess(condoSlug);
+
+  if (isCommercialCondominium(access.condominium)) {
+    return { error: "Espaço comercial não acompanha presença das aulas." };
+  }
 
   if (!canViewClassAttendance(access)) {
     return { error: "Sem permissão para conferir a lista de presença." };

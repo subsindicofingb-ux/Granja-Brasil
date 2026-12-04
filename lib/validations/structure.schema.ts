@@ -120,8 +120,8 @@ export const residentFormSchema = z.object({
     .max(200, "Nome muito longo."),
   email: optionalEmail,
   phone: optionalPhone,
-  type: z.enum(["owner", "tenant", "dependent", "responsible"], {
-    errorMap: () => ({ message: "Selecione um tipo de morador." }),
+  type: z.enum(["owner", "tenant", "dependent", "responsible", "employee"], {
+    errorMap: () => ({ message: "Selecione o tipo de cadastro." }),
   }),
 });
 

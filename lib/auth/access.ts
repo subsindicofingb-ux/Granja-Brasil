@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import type { Role } from "@/lib/constants";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
 import { formatCondominiumDisplayName } from "@/lib/condominiums/display";
 import { getDoormanBlockForCondominium } from "@/lib/condominiums/doorman-blocks";
 import {
@@ -39,6 +40,7 @@ type MembershipRow = {
     id: string;
     name: string;
     slug: string;
+    is_commercial?: boolean | null;
   } | null;
 };
 
@@ -62,7 +64,8 @@ export async function getUserMemberships(): Promise<MembershipWithCondo[]> {
       condominium:condominiums (
         id,
         name,
-        slug
+        slug,
+        is_commercial
       )
     `,
       )
@@ -81,8 +84,14 @@ export async function getUserMemberships(): Promise<MembershipWithCondo[]> {
         id: row.id,
         role: row.role,
         condominium: {
-          ...row.condominium,
+          id: row.condominium.id,
+          slug: row.condominium.slug,
           name: formatCondominiumDisplayName(row.condominium.name, row.condominium.slug),
+          isCommercial: isCommercialCondominium({
+            name: row.condominium.name,
+            slug: row.condominium.slug,
+            isCommercial: row.condominium.is_commercial,
+          }),
         },
       }));
   } catch {
@@ -94,6 +103,7 @@ type CondominiumCatalogRow = {
   id: string;
   name: string;
   slug: string;
+  is_commercial?: boolean | null;
 };
 
 async function loadCondominiumCatalogForSuperAdmin(): Promise<CondominiumCatalogRow[]> {
@@ -101,7 +111,7 @@ async function loadCondominiumCatalogForSuperAdmin(): Promise<CondominiumCatalog
     const admin = createAdminClient();
     const { data, error } = await admin
       .from("condominiums")
-      .select("id, name, slug")
+      .select("id, name, slug, is_commercial")
       .order("name");
 
     if (!error && data) {
@@ -115,7 +125,7 @@ async function loadCondominiumCatalogForSuperAdmin(): Promise<CondominiumCatalog
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("condominiums")
-      .select("id, name, slug")
+      .select("id, name, slug, is_commercial")
       .order("name");
 
     if (!error && data) {
@@ -153,8 +163,14 @@ export async function getAccessibleCondominiums(): Promise<MembershipWithCondo[]
         id: `super-admin-${condominium.id}`,
         role: "super_admin",
         condominium: {
-          ...condominium,
+          id: condominium.id,
+          slug: condominium.slug,
           name: formatCondominiumDisplayName(condominium.name, condominium.slug),
+          isCommercial: isCommercialCondominium({
+            name: condominium.name,
+            slug: condominium.slug,
+            isCommercial: condominium.is_commercial,
+          }),
         },
       });
     }
@@ -261,11 +277,11 @@ export async function getCondoAccess(slug: string): Promise<CondoAccess | null> 
 
   try {
     const supabase = await createClient();
-    const { data: condominium } = await supabase
-      .from("condominiums")
-      .select("id, name, slug")
-      .eq("slug", slug)
-      .maybeSingle();
+      const { data: condominium } = await supabase
+        .from("condominiums")
+        .select("id, name, slug, is_commercial")
+        .eq("slug", slug)
+        .maybeSingle();
 
     if (!condominium) {
       return null;
@@ -276,8 +292,14 @@ export async function getCondoAccess(slug: string): Promise<CondoAccess | null> 
         membershipId: null,
         role: "super_admin",
         condominium: {
-          ...condominium,
+          id: condominium.id,
+          slug: condominium.slug,
           name: formatCondominiumDisplayName(condominium.name, condominium.slug),
+          isCommercial: isCommercialCondominium({
+            name: condominium.name,
+            slug: condominium.slug,
+            isCommercial: condominium.is_commercial,
+          }),
         },
         profile,
         email: user.email ?? "",

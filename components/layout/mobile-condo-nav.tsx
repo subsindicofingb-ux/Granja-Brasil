@@ -65,7 +65,7 @@ export function MobileCondoNav({ condoSlug, access, memberships }: MobileCondoNa
   const basePath = `/app/${condoSlug}`;
   const navItems = getVisibleNavItems(access);
   const sheetItems = navItems.filter(
-    (item) => !isPrimaryMobileNavHref(item.href, access.role),
+    (item) => !isPrimaryMobileNavHref(item.href, access),
   );
 
   useEffect(() => {

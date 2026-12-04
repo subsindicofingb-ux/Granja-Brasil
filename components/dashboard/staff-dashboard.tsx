@@ -43,6 +43,7 @@ export type StaffDashboardProps = {
   condominiumName: string;
   roleLabel: string;
   isGeneralCondo: boolean;
+  isCommercial?: boolean;
   permissions: StaffPermissions;
   generalOverview: GeneralCondominiumOverviewMetrics | null;
   upcomingReservations: ReservationWithDetails[];
@@ -101,6 +102,7 @@ export function StaffDashboard({
   condominiumName,
   roleLabel,
   isGeneralCondo,
+  isCommercial = false,
   permissions,
   generalOverview,
   upcomingReservations,
@@ -137,6 +139,7 @@ export function StaffDashboard({
   const actionTiles: QuickActionTile[] = [];
 
   if (
+    !isCommercial &&
     permissions.canManageReservations &&
     (permissions.canApproveReservations || permissions.canBookReservationsForCondo)
   ) {
@@ -149,7 +152,7 @@ export function StaffDashboard({
     });
   }
 
-  if (permissions.canManageReservations || permissions.canApproveReservations) {
+  if (!isCommercial && (permissions.canManageReservations || permissions.canApproveReservations)) {
     actionTiles.push({
       title: "Presença das aulas",
       description: "Conferir lista de presentes",
@@ -159,7 +162,7 @@ export function StaffDashboard({
     });
   }
 
-  if (permissions.canApproveReservations && pendingReservations > 0) {
+  if (!isCommercial && permissions.canApproveReservations && pendingReservations > 0) {
     actionTiles.push({
       title: "Aprovar reservas",
       description: `${pendingReservations} aguardando análise`,
@@ -172,7 +175,7 @@ export function StaffDashboard({
   if (permissions.canManageAnnouncements || permissions.canSendAnnouncements) {
     actionTiles.push({
       title: permissions.canManageAnnouncements ? "Novo aviso" : "Nova mensagem",
-      description: "Comunicado para moradores",
+      description: isCommercial ? "Comunicado do espaço comercial" : "Comunicado para moradores",
       href: `${base}/announcements/new`,
       icon: Megaphone,
       accent: "border-indigo-200 bg-indigo-50 text-indigo-900 hover:border-indigo-300 hover:bg-indigo-100/80",
@@ -225,7 +228,43 @@ export function StaffDashboard({
     });
   }
 
-  if (permissions.canManageResidents) {
+  if (isCommercial && permissions.canManageResidents) {
+    actionTiles.push(
+      {
+        title: "Funcionários",
+        description: "Cadastrar funcionário",
+        href: `${base}/residents/new?type=employee`,
+        icon: Users,
+        accent: "border-slate-200 bg-slate-50 text-slate-900 hover:border-slate-300 hover:bg-slate-100/80",
+      },
+      {
+        title: "Proprietários",
+        description: "Cadastrar proprietário",
+        href: `${base}/residents/new?type=owner`,
+        icon: Home,
+        accent: "border-emerald-200 bg-emerald-50 text-emerald-900 hover:border-emerald-300 hover:bg-emerald-100/80",
+      },
+      {
+        title: "Locatários",
+        description: "Cadastrar locatário",
+        href: `${base}/residents/new?type=tenant`,
+        icon: Users,
+        accent: "border-indigo-200 bg-indigo-50 text-indigo-900 hover:border-indigo-300 hover:bg-indigo-100/80",
+      },
+    );
+  }
+
+  if (isCommercial && permissions.canManageVehicles) {
+    actionTiles.push({
+      title: "Veículos",
+      description: "Cadastrar veículo",
+      href: `${base}/vehicles/new`,
+      icon: Car,
+      accent: "border-amber-200 bg-amber-50 text-amber-900 hover:border-amber-300 hover:bg-amber-100/80",
+    });
+  }
+
+  if (!isCommercial && permissions.canManageResidents) {
     actionTiles.push({
       title: "Moradores",
       description: "Cadastro de moradores",
@@ -242,7 +281,7 @@ export function StaffDashboard({
     tone: string;
   }> = [];
 
-  if (permissions.canApproveReservations && pendingReservations > 0) {
+  if (!isCommercial && permissions.canApproveReservations && pendingReservations > 0) {
     attentionItems.push({
       message: `${pendingReservations} reserva(s) aguardando aprovação.`,
       href: `${base}/reservations?status=${RESERVATION_STATUS.PENDING}`,
@@ -251,7 +290,7 @@ export function StaffDashboard({
     });
   }
 
-  if (permissions.canApproveReservations && awaitingReceipt > 0) {
+  if (!isCommercial && permissions.canApproveReservations && awaitingReceipt > 0) {
     attentionItems.push({
       message: `${awaitingReceipt} reserva(s) aguardando recibo de pagamento.`,
       href: `${base}/reservations?status=${RESERVATION_STATUS.AWAITING_RECEIPT}`,
@@ -415,11 +454,13 @@ export function StaffDashboard({
         <p className="mt-2 max-w-2xl text-sm text-slate-600">
           {isGeneralCondo
             ? "Acompanhe mensagens dos condomínios, reservas compartilhadas e cadastros pendentes."
-            : "Resumo do que precisa de atenção hoje no condomínio."}
+            : isCommercial
+              ? "Funcionários, proprietários, locatários e veículos. Avisos e contato com a Granja."
+              : "Resumo do que precisa de atenção hoje no condomínio."}
         </p>
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {permissions.canApproveReservations && (
+          {!isCommercial && permissions.canApproveReservations && (
             <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
               <p className="text-xs font-medium text-muted-foreground">Reservas pendentes</p>
               <p className="mt-1 text-2xl font-bold">{pendingReservations}</p>
@@ -446,10 +487,12 @@ export function StaffDashboard({
               <p className="mt-1 text-2xl font-bold">{notificationAlertCount}</p>
             </Link>
           )}
-          <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
-            <p className="text-xs font-medium text-muted-foreground">Próximas reservas</p>
-            <p className="mt-1 text-2xl font-bold">{approvedUpcoming}</p>
-          </div>
+          {!isCommercial && (
+            <div className="rounded-xl border border-white/80 bg-white/70 px-4 py-3 shadow-sm">
+              <p className="text-xs font-medium text-muted-foreground">Próximas reservas</p>
+              <p className="mt-1 text-2xl font-bold">{approvedUpcoming}</p>
+            </div>
+          )}
         </div>
       </section>
 
@@ -576,7 +619,8 @@ export function StaffDashboard({
       )}
 
       {showDashboardOverview && (
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className={isCommercial ? "grid gap-6" : "grid gap-6 lg:grid-cols-2"}>
+        {!isCommercial && (
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle className="text-base">Próximas reservas</CardTitle>
@@ -600,6 +644,7 @@ export function StaffDashboard({
             )}
           </CardContent>
         </Card>
+        )}
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">

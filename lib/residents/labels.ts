@@ -5,14 +5,31 @@ export const RESIDENT_TYPE_LABELS: Record<ResidentType, string> = {
   [RESIDENT_TYPES.TENANT]: "Inquilino",
   [RESIDENT_TYPES.DEPENDENT]: "Morador",
   [RESIDENT_TYPES.RESPONSIBLE]: "Responsável",
+  [RESIDENT_TYPES.EMPLOYEE]: "Funcionário",
 };
 
-export const RESIDENT_TYPE_OPTIONS = Object.values(RESIDENT_TYPES).map((value) => ({
+export const RESIDENT_TYPE_OPTIONS = (
+  [RESIDENT_TYPES.OWNER, RESIDENT_TYPES.TENANT, RESIDENT_TYPES.DEPENDENT, RESIDENT_TYPES.RESPONSIBLE] as const
+).map((value) => ({
   value,
   label: RESIDENT_TYPE_LABELS[value],
 }));
 
-export function getResidentTypeLabel(type: string): string {
+export const COMMERCIAL_RESIDENT_TYPE_OPTIONS = (
+  [RESIDENT_TYPES.EMPLOYEE, RESIDENT_TYPES.OWNER, RESIDENT_TYPES.TENANT] as const
+).map((value) => ({
+  value,
+  label: value === RESIDENT_TYPES.TENANT ? "Locatário" : RESIDENT_TYPE_LABELS[value],
+}));
+
+export function getResidentTypeLabel(
+  type: string,
+  options?: { commercial?: boolean },
+): string {
+  if (options?.commercial && type === RESIDENT_TYPES.TENANT) {
+    return "Locatário";
+  }
+
   return RESIDENT_TYPE_LABELS[type as ResidentType] ?? type;
 }
 

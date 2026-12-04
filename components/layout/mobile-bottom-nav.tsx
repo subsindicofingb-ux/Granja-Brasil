@@ -13,9 +13,11 @@ import {
   MoreHorizontal,
   Package,
   UserCheck,
+  Users,
 } from "lucide-react";
 import type { CondoAccess } from "@/lib/auth/types";
-import { ROLES, type NavIcon, type Role } from "@/lib/constants";
+import { isCommercialCondominium } from "@/lib/condominiums/commercial";
+import { ROLES, type NavIcon } from "@/lib/constants";
 import { getVisibleNavItems } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
@@ -29,14 +31,19 @@ const iconMap = {
   Car,
   Inbox,
   Package,
+  Users,
 } as const;
 
-function getPrimaryHrefs(role: Role): readonly string[] {
-  if (role === ROLES.RESIDENT) {
+function getPrimaryHrefs(access: Pick<CondoAccess, "role" | "condominium">): readonly string[] {
+  if (isCommercialCondominium(access.condominium)) {
+    return ["", "residents", "vehicles", "announcements"];
+  }
+
+  if (access.role === ROLES.RESIDENT) {
     return ["", "reservations", "announcements"];
   }
 
-  if (role === ROLES.DOORMAN) {
+  if (access.role === ROLES.DOORMAN) {
     return ["", "visitors", "vehicles"];
   }
 
@@ -49,6 +56,7 @@ function getMobileLabel(href: string, fallback: string): string {
   if (href === "vehicles") return "Veículos";
   if (href === "reservations") return "Reservas";
   if (href === "announcements") return "Avisos";
+  if (href === "residents") return "Pessoas";
   return fallback;
 }
 
@@ -62,7 +70,7 @@ export function MobileBottomNav({ condoSlug, access, onOpenMore }: MobileBottomN
   const pathname = usePathname();
   const basePath = `/app/${condoSlug}`;
   const visible = getVisibleNavItems(access);
-  const primaryHrefs = getPrimaryHrefs(access.role);
+  const primaryHrefs = getPrimaryHrefs(access);
   const primaryItems = primaryHrefs
     .map((href) => visible.find((item) => item.href === href))
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
@@ -115,8 +123,11 @@ export function MobileBottomNav({ condoSlug, access, onOpenMore }: MobileBottomN
   );
 }
 
-export function isPrimaryMobileNavHref(href: string, role: Role): boolean {
-  return getPrimaryHrefs(role).includes(href);
+export function isPrimaryMobileNavHref(
+  href: string,
+  access: Pick<CondoAccess, "role" | "condominium">,
+): boolean {
+  return getPrimaryHrefs(access).includes(href);
 }
 
 export type { NavIcon };
