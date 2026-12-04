@@ -8,10 +8,14 @@ import {
 } from "@/lib/reservations/create-permission";
 import { getUnitListFilterForAccess, unitFilterToQueryOptions } from "@/lib/auth/unit-scope";
 import { getOccupantSinceByUnit } from "@/lib/occupancy/since";
-import { listReservableCommonAreasForContext } from "@/lib/services/common-areas";
+import {
+  listCommonAreasByCondominium,
+  listReservableCommonAreasForContext,
+} from "@/lib/services/common-areas";
 import { listCondominiums } from "@/lib/services/condominiums-admin";
 import {
   listClassReservationsForDate,
+  listReservationsByCondominium,
   listReservationsForContext,
 } from "@/lib/services/reservations";
 import { addDaysToDateKey } from "@/lib/reservations/calendar-availability";
@@ -124,25 +128,31 @@ async function ReservationsContent({
     condominiumId: access.condominium.id,
     condominiumSlug: access.condominium.slug,
   };
+  const isResident = access.role === ROLES.RESIDENT;
+  const reservationOptions = {
+    commonAreaId: areaId,
+    status,
+    ...(viewMode === "agenda" ? getAgendaRange() : {}),
+    ...unitQuery,
+    ...(isResident
+      ? {
+          occupantSinceByUnit: await getOccupantSinceByUnit(
+            access.profile.id,
+            access.condominium.id,
+          ),
+          hideArchived: true,
+        }
+      : {}),
+  };
   const [areasResult, reservationsResult] = await Promise.all([
-    listReservableCommonAreasForContext(bookingContext, { isActive: true }),
+    isResident
+      ? listReservableCommonAreasForContext(bookingContext, { isActive: true })
+      : listCommonAreasByCondominium(access.condominium.id, { isActive: true }),
     viewMode === "presenca"
-      ? Promise.resolve({ ok: true as const, data: [] })
-      : listReservationsForContext(bookingContext, {
-          commonAreaId: areaId,
-          status,
-          ...(viewMode === "agenda" ? getAgendaRange() : {}),
-          ...unitQuery,
-          ...(access.role === ROLES.RESIDENT
-            ? {
-                occupantSinceByUnit: await getOccupantSinceByUnit(
-                  access.profile.id,
-                  access.condominium.id,
-                ),
-                hideArchived: true,
-              }
-            : {}),
-        }),
+      ? Promise.resolve({ ok: true as const, data: [] as never[] })
+      : isResident
+        ? listReservationsForContext(bookingContext, reservationOptions)
+        : listReservationsByCondominium(access.condominium.id, reservationOptions),
   ]);
 
   if (!areasResult.ok) {

@@ -650,11 +650,17 @@ export async function setClassAttendance(input: {
       return serviceError("Reserva não encontrada neste condomínio.");
     }
 
-    return setClassAttendanceForRow(
-      mapReservationDetail(fallback as ReservationDetailRow),
-      input.attended,
-      input.markedBy,
-    );
+    const fallbackReservation = mapReservationDetail(fallback as ReservationDetailRow);
+
+    if (fallbackReservation.common_area.condominium_id !== input.bookingContext.condominiumId) {
+      return serviceError("A lista de presença deste espaço é administrada pela Granja Brasil.");
+    }
+
+    return setClassAttendanceForRow(fallbackReservation, input.attended, input.markedBy);
+  }
+
+  if (current.data.common_area.condominium_id !== input.bookingContext.condominiumId) {
+    return serviceError("A lista de presença deste espaço é administrada pela Granja Brasil.");
   }
 
   if (!isClassArea(current.data.common_area)) {

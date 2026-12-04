@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { Suspense } from "react";
 import { requireCondoAccess } from "@/lib/auth/access";
 import { canCreateInCategory, canViewInCategory } from "@/lib/auth/permission-matrix";
-import { listReservableCommonAreasForContext } from "@/lib/services/common-areas";
+import { listCommonAreasByCondominium } from "@/lib/services/common-areas";
 import { formatAllowedDays, formatClassSessions } from "@/lib/common-areas/labels";
 import { isClassArea } from "@/lib/reservations/class-booking";
 import { ErrorAlert } from "@/components/shared/feedback";
@@ -63,13 +63,9 @@ async function AreasContent({
 
   const canCreateAreas = canCreateInCategory(access, "areas");
   const canEditAreas = canCreateAreas;
-  const result = await listReservableCommonAreasForContext(
-    {
-      condominiumId: access.condominium.id,
-      condominiumSlug: access.condominium.slug,
-    },
-    { isActive: statusFilter },
-  );
+  const result = await listCommonAreasByCondominium(access.condominium.id, {
+    isActive: statusFilter,
+  });
 
   if (!result.ok) {
     return <ErrorAlert message={result.error} />;

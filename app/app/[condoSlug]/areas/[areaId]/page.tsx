@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCondoAccess } from "@/lib/auth/access";
 import { canCreateInCategory } from "@/lib/auth/permission-matrix";
-import { getBookableCommonAreaById } from "@/lib/services/common-areas";
+import { getCommonAreaById } from "@/lib/services/common-areas";
 import { toCommonAreaFormInput } from "@/lib/common-areas/mappers";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
@@ -18,10 +18,7 @@ interface AreaDetailPageProps {
 export default async function AreaDetailPage({ params }: AreaDetailPageProps) {
   const { condoSlug, areaId } = await params;
   const access = await requireCondoAccess(condoSlug);
-  const result = await getBookableCommonAreaById(areaId, {
-    condominiumId: access.condominium.id,
-    condominiumSlug: access.condominium.slug,
-  });
+  const result = await getCommonAreaById(areaId, access.condominium.id);
 
   if (!result.ok) {
     if (result.error.includes("não encontrado")) {

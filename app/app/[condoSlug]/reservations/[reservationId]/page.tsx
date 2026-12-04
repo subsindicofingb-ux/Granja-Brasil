@@ -100,6 +100,14 @@ export default async function ReservationDetailPage({ params }: ReservationDetai
     Boolean(granjaCondominiumId) &&
     reservation.common_area.condominium_id === granjaCondominiumId;
 
+  if (
+    isGranjaArea &&
+    !isResidentRole &&
+    !canAuthorizeGranjaArea({ condoSlug, role: access.role })
+  ) {
+    notFound();
+  }
+
   let canCancel = isStaff || canBookForCondo;
   let canUploadReceipt = false;
   let ownsReservation = false;

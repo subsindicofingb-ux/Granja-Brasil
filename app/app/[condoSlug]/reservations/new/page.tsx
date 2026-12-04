@@ -42,7 +42,6 @@ export default async function NewReservationPage({ params, searchParams }: NewRe
     (access.permissions.canApproveReservations ||
       access.permissions.canBookReservationsForCondo);
   const isGeneralCondo = isGeneralCondominium(condoSlug);
-  const isDoorman = access.role === ROLES.DOORMAN;
 
   const bookingContext = {
     condominiumId: access.condominium.id,
@@ -175,9 +174,9 @@ export default async function NewReservationPage({ params, searchParams }: NewRe
   }
 
   const [areasResult, unitsResult, ownedUnitsResult] = await Promise.all([
-    isDoorman
-      ? listCommonAreasByCondominium(access.condominium.id, { isActive: true })
-      : listReservableCommonAreasForContext(bookingContext, { isActive: true }),
+    isResidentRole
+      ? listReservableCommonAreasForContext(bookingContext, { isActive: true })
+      : listCommonAreasByCondominium(access.condominium.id, { isActive: true }),
     listUnitsByCondominium(access.condominium.id),
     isResidentRole
       ? listUnitIdsForProfile(access.profile.id, access.condominium.id)

@@ -165,6 +165,23 @@ export async function createReservationAction(
     guestCount = parsed.data.guest_count;
   }
 
+  const bookedArea = await getBookableCommonAreaById(commonAreaId, bookingContext);
+
+  if (!bookedArea.ok) {
+    return { error: bookedArea.error };
+  }
+
+  if (
+    bookedArea.data.condominium_id !== access.condominium.id &&
+    !(isResidentForm || access.role === ROLES.RESIDENT) &&
+    !canAuthorizeGranjaArea(condoSlug, access.role)
+  ) {
+    return {
+      error:
+        "Espaços da Granja não são da torre. A torre não vê nem administra esses espaços; a reserva do morador é autorizada na Granja Brasil.",
+    };
+  }
+
   const unitCheck = await assertCanBookForUnit(
     condoSlug,
     unitId,
