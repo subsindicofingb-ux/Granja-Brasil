@@ -3,6 +3,7 @@ import { RESIDENT_TYPES } from "@/lib/constants";
 export type UnitContactRow = {
   id: string;
   full_name: string;
+  email?: string | null;
   unit_id: string;
   profile_id: string | null;
   type: string;
@@ -55,8 +56,14 @@ export function activeUnitContacts(rows: UnitContactRow[]): UnitContactRow[] {
   );
 }
 
+export function rankUnitContacts(rows: UnitContactRow[]): UnitContactRow[] {
+  return [...activeUnitContacts(rows)].sort(
+    (left, right) => contactRank(left) - contactRank(right),
+  );
+}
+
 /** Quem recebe a notificação da unidade. Responsável marcado vem primeiro. */
 export function pickUnitContact(rows: UnitContactRow[]): UnitContactRow | null {
-  const ranked = activeUnitContacts(rows).sort((left, right) => contactRank(left) - contactRank(right));
-  return ranked.find((row) => row.profile_id) ?? null;
+  const ranked = rankUnitContacts(rows);
+  return ranked.find((row) => row.profile_id) ?? ranked[0] ?? null;
 }

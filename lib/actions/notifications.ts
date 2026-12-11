@@ -10,6 +10,7 @@ import { loadNotificationAudience } from "@/lib/notifications/audience";
 import {
   notifyUnitNotificationCreated,
   notifyUnitNotificationReply,
+  sendFormalNotificationToEmail,
 } from "@/lib/email/notification-notifications";
 import type { UnitNotificationWithDetails } from "@/lib/notifications/types";
 import {
@@ -108,6 +109,25 @@ export async function createUnitNotificationAction(
 
   if (!result.ok) {
     return { error: result.error };
+  }
+
+  if ("emailedTo" in result) {
+    const sent = await sendFormalNotificationToEmail({
+      email: result.emailedTo,
+      recipientName: result.recipientName,
+      title: parsed.data.title,
+      body: parsed.data.body,
+      senderName: access.profile.fullName,
+    });
+
+    if (!sent.ok) {
+      return { error: sent.error };
+    }
+
+    revalidateNotificationPaths(condoSlug);
+    return {
+      success: `Notificação enviada por e-mail para ${result.recipientName} (${result.emailedTo}).`,
+    };
   }
 
   scheduleUnitNotificationCreatedEmail({

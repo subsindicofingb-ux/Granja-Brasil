@@ -97,6 +97,57 @@ function formatNotificationContext(notification: UnitNotificationWithDetails): s
   return `${condoName} · ${unitLabel}`;
 }
 
+export async function sendFormalNotificationToEmail(input: {
+  email: string;
+  recipientName: string;
+  title: string;
+  body: string;
+  senderName: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isEmailConfigured()) {
+    return { ok: false, error: "O e-mail do condomínio não está configurado para enviar a notificação." };
+  }
+
+  const result = await sendEmail({
+    to: [input.email],
+    subject: `Notificação formal: ${input.title}`,
+    text: [
+      `Olá, ${input.recipientName}.`,
+      "",
+      "Você recebeu uma notificação formal registrada no sistema Granja Brasil.",
+      "",
+      `Assunto: ${input.title}`,
+      `Remetente: ${input.senderName}`,
+      "",
+      input.body,
+    ].join("\n"),
+    html: buildEmailLayout({
+      preview: "Você recebeu uma notificação formal do condomínio.",
+      title: "Notificação formal recebida",
+      bodyHtml: `<p>${textToHtmlParagraphs(
+        [
+          `Olá, ${input.recipientName}.`,
+          "",
+          "Você recebeu uma notificação formal registrada no sistema Granja Brasil.",
+          `Assunto: ${input.title}`,
+          `Remetente: ${input.senderName}`,
+          "",
+          input.body,
+        ].join("\n"),
+      )}</p>`,
+      actionLabel: "Abrir o sistema",
+      actionUrl: getSiteUrl(),
+    }),
+    tags: [{ name: "category", value: "unit-notification" }],
+  });
+
+  if (!result.ok) {
+    return { ok: false, error: "Não foi possível enviar o e-mail da notificação. Tente de novo." };
+  }
+
+  return { ok: true };
+}
+
 export async function notifyUnitNotificationCreated(input: {
   notification: UnitNotificationWithDetails;
   senderName: string;

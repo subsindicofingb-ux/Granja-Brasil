@@ -3,8 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { RESIDENT_TYPES } from "@/lib/constants";
 import type { UnitNotificationReply, UnitNotificationWithDetails } from "@/lib/notifications/types";
 import {
-  activeUnitContacts,
   pickUnitContact,
+  rankUnitContacts,
   type UnitContactRow,
 } from "@/lib/residents/unit-contact";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
@@ -102,11 +102,11 @@ async function getReadMap(notificationIds: string[], profileId: string, useAdmin
 }
 
 const UNIT_CONTACT_SELECTS = [
-  "id, full_name, unit_id, profile_id, type, is_responsible, lives_in_unit, occupancy_ended_at",
-  "id, full_name, unit_id, profile_id, type, is_responsible, lives_in_unit",
-  "id, full_name, unit_id, profile_id, type, lives_in_unit, occupancy_ended_at",
-  "id, full_name, unit_id, profile_id, type, is_responsible",
-  "id, full_name, unit_id, profile_id, type",
+  "id, full_name, email, unit_id, profile_id, type, is_responsible, lives_in_unit, occupancy_ended_at",
+  "id, full_name, email, unit_id, profile_id, type, is_responsible, lives_in_unit",
+  "id, full_name, email, unit_id, profile_id, type, lives_in_unit, occupancy_ended_at",
+  "id, full_name, email, unit_id, profile_id, type, is_responsible",
+  "id, full_name, email, unit_id, profile_id, type",
 ] as const;
 
 function isMissingSchemaColumn(error: { message?: string } | null | undefined): boolean {
@@ -347,29 +347,190 @@ async function mapNotificationRows(
   );
 }
 
-export async function getUnitResponsibleProfileId(
+function normalizeContactEmail(value: string | null | undefined): string | null {
+  const email = value?.trim().toLowerCase() ?? "";
+  return email.includes("@") ? email : null;
+}
+
+function normalizeContactName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function findApprovedProfileId(contact: UnitContactRow): Promise<string | null> {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("registration_requests")
+      .select("profile_id, email, full_name")
+      .eq("unit_id", contact.unit_id)
+      .eq("status", "approved");
+
+    if (error || !data?.length) {
+      return null;
+    }
+
+    const email = normalizeContactEmail(contact.email);
+    const name = normalizeContactName(contact.full_name);
+    const byEmail = email
+      ? data.find((row) => normalizeContactEmail(row.email) === email)
+      : undefined;
+    const byName = data.find((row) => normalizeContactName(row.full_name) === name);
+    const chosen = byEmail ?? byName ?? (data.length === 1 ? data[0] : undefined);
+    return chosen?.profile_id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function findAuthUserIdByEmail(email: string): Promise<string | null> {
+  try {
+    const admin = createAdminClient();
+    const normalized = email.trim().toLowerCase();
+
+    for (let page = 1; page <= 5; page += 1) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error || !data.users.length) {
+        return null;
+      }
+
+      const found = data.users.find((user) => user.email?.toLowerCase() === normalized);
+      if (found) {
+        return found.id;
+      }
+
+      if (data.users.length < 1000) {
+        return null;
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+async function linkResidentProfile(residentId: string, profileId: string): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    await admin.from("residents").update({ profile_id: profileId }).eq("id", residentId).is("profile_id", null);
+  } catch {
+    // A notificação segue mesmo se o vínculo da ficha não puder ser gravado agora.
+  }
+}
+
+async function resolveContactProfileId(contact: UnitContactRow): Promise<string | null> {
+  if (contact.profile_id) {
+    return contact.profile_id;
+  }
+
+  const approvedProfileId = await findApprovedProfileId(contact);
+  if (approvedProfileId) {
+    await linkResidentProfile(contact.id, approvedProfileId);
+    return approvedProfileId;
+  }
+
+  const email = normalizeContactEmail(contact.email);
+  if (!email) {
+    return null;
+  }
+
+  const authUserId = await findAuthUserIdByEmail(email);
+  if (!authUserId) {
+    return null;
+  }
+
+  try {
+    const admin = createAdminClient();
+    await admin.from("profiles").upsert(
+      { id: authUserId, full_name: contact.full_name },
+      { onConflict: "id" },
+    );
+  } catch {
+    return authUserId;
+  }
+
+  await linkResidentProfile(contact.id, authUserId);
+  return authUserId;
+}
+
+export type UnitNotificationRecipient = {
+  profileId: string | null;
+  residentId: string;
+  fullName: string;
+  email: string | null;
+};
+
+export async function resolveUnitNotificationRecipient(
   unitId: string,
   useAdmin = false,
-): Promise<ServiceResult<string>> {
+): Promise<ServiceResult<UnitNotificationRecipient>> {
   const supabase = await getDb(useAdmin);
-  const loaded = await loadUnitContacts(supabase, [unitId]);
+  let loaded = await loadUnitContacts(supabase, [unitId]);
+
+  if (loaded.error || loaded.rows.length === 0) {
+    try {
+      loaded = await loadUnitContacts(createAdminClient(), [unitId]);
+    } catch {
+      // Segue com o resultado do cliente da sessão.
+    }
+  }
 
   if (loaded.error) {
     return serviceError(mapSupabaseError({ message: loaded.error.message ?? "Erro ao buscar o responsável." }));
   }
 
-  const chosen = pickUnitContact(loaded.rows);
+  const ordered = rankUnitContacts(loaded.rows);
+  if (ordered.length === 0) {
+    return serviceError("Esta unidade não tem pessoa cadastrada para receber a notificação.");
+  }
 
-  if (!chosen?.profile_id) {
-    const people = activeUnitContacts(loaded.rows);
+  for (const contact of ordered) {
+    const profileId = await resolveContactProfileId(contact);
+    if (profileId) {
+      return serviceOk({
+        profileId,
+        residentId: contact.id,
+        fullName: contact.full_name,
+        email: normalizeContactEmail(contact.email),
+      });
+    }
+  }
+
+  const withEmail = ordered.find((contact) => normalizeContactEmail(contact.email));
+  const recipient = withEmail ?? ordered[0];
+
+  return serviceOk({
+    profileId: null,
+    residentId: recipient.id,
+    fullName: recipient.full_name,
+    email: normalizeContactEmail(recipient.email),
+  });
+}
+
+export async function getUnitResponsibleProfileId(
+  unitId: string,
+  useAdmin = false,
+): Promise<ServiceResult<string>> {
+  const recipient = await resolveUnitNotificationRecipient(unitId, useAdmin);
+  if (!recipient.ok) {
+    return serviceError(recipient.error);
+  }
+
+  if (!recipient.data.profileId) {
+    const name = recipient.data.fullName;
     return serviceError(
-      people.length === 0
-        ? "Esta unidade não tem pessoa cadastrada para receber a notificação."
-        : "A pessoa desta unidade ainda não tem acesso ao aplicativo. Aprove o cadastro dela para a notificação chegar.",
+      recipient.data.email
+        ? `${name} está cadastrado na unidade, mas ainda não tem acesso ao aplicativo.`
+        : `${name} está cadastrado na unidade, mas o cadastro não tem e-mail nem acesso ao aplicativo. Informe o e-mail dele e envie de novo.`,
     );
   }
 
-  return serviceOk(chosen.profile_id);
+  return serviceOk(recipient.data.profileId);
 }
 
 export async function isProfileUnitResponsible(input: {
@@ -484,13 +645,29 @@ export async function createUnitNotification(input: {
   attachmentUrl?: string | null;
   attachmentName?: string | null;
   useAdmin?: boolean;
-}): Promise<ServiceResult<UnitNotificationWithDetails>> {
-  const responsibleResult = await getUnitResponsibleProfileId(
+}): Promise<
+  ServiceResult<UnitNotificationWithDetails> | { ok: true; emailedTo: string; recipientName: string }
+> {
+  const responsibleResult = await resolveUnitNotificationRecipient(
     input.targetUnitId,
     input.useAdmin,
   );
   if (!responsibleResult.ok) {
     return serviceError(responsibleResult.error);
+  }
+
+  if (!responsibleResult.data.profileId) {
+    if (!responsibleResult.data.email) {
+      return serviceError(
+        `${responsibleResult.data.fullName} está cadastrado na unidade, mas o cadastro não tem e-mail nem acesso ao aplicativo. Informe o e-mail dele e envie de novo.`,
+      );
+    }
+
+    return {
+      ok: true,
+      emailedTo: responsibleResult.data.email,
+      recipientName: responsibleResult.data.fullName,
+    };
   }
 
   const supabase = await getDb(input.useAdmin);
@@ -501,7 +678,7 @@ export async function createUnitNotification(input: {
       source_condominium_id: input.sourceCondominiumId,
       target_condominium_id: input.targetCondominiumId,
       target_unit_id: input.targetUnitId,
-      target_profile_id: responsibleResult.data,
+      target_profile_id: responsibleResult.data.profileId,
       title: input.title.trim(),
       body: input.body.trim(),
       attachment_url: input.attachmentUrl ?? null,
