@@ -1,6 +1,7 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Plus } from "lucide-react";
+import { Mail, Phone, Plus } from "lucide-react";
 import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import type { Role } from "@/lib/constants";
 import type { RolePermissions } from "@/lib/auth/roles";
@@ -32,7 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/page-shell";
-import { formatDateTime } from "@/lib/utils";
+import { cn, formatDateTime } from "@/lib/utils";
 
 interface UnitLinkedContentsProps {
   condoSlug: string;
@@ -43,31 +44,77 @@ interface UnitLinkedContentsProps {
   occupantSinceByUnit?: Record<string, string>;
 }
 
-function PersonContact({
+function PersonPhoto({ name, photoUrl }: { name: string; photoUrl: string | null }) {
+  return (
+    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-muted">
+      {photoUrl ? (
+        <Image
+          src={toProtectedUploadSrc(photoUrl)}
+          alt={name}
+          fill
+          className="object-cover"
+          unoptimized
+        />
+      ) : (
+        <span className="flex h-full items-center justify-center px-1 text-center text-[10px] leading-tight text-muted-foreground">
+          Sem foto
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PersonLines({
   email,
   phone,
 }: {
   email: string | null;
   phone: string | null;
 }) {
-  if (!email && !phone) {
-    return <p className="text-sm text-muted-foreground">Sem telefone ou e-mail.</p>;
-  }
-
   return (
-    <div className="space-y-2 text-sm">
-      {phone ? (
-        <p>
-          <span className="block text-xs text-muted-foreground">Telefone</span>
-          <span>{phone}</span>
-        </p>
-      ) : null}
-      {email ? (
-        <p>
-          <span className="block text-xs text-muted-foreground">E-mail</span>
-          <span>{email}</span>
-        </p>
-      ) : null}
+    <div className="mt-1 space-y-1 text-sm text-muted-foreground">
+      <p className="flex items-center gap-1.5">
+        <Mail className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{email || "Sem e-mail"}</span>
+      </p>
+      <p className="flex items-center gap-1.5">
+        <Phone className="h-3.5 w-3.5 shrink-0" />
+        {phone ? (
+          <a href={`tel:${phone.replace(/\s/g, "")}`} className="font-medium text-foreground">
+            {phone}
+          </a>
+        ) : (
+          <span>Sem telefone</span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+function PersonTile({
+  person,
+  badge,
+  accentClass,
+  children,
+}: {
+  person: ResidentWithUnit;
+  badge: string;
+  accentClass: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={cn("rounded-xl border border-l-4 bg-card p-4", accentClass)}>
+      <div className="flex gap-3">
+        <PersonPhoto name={person.full_name} photoUrl={person.photo_url} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-semibold leading-tight">{person.full_name}</p>
+            <Badge className="shrink-0 border bg-background">{badge}</Badge>
+          </div>
+          <PersonLines email={person.email} phone={person.phone} />
+        </div>
+      </div>
+      {children ? <div className="mt-3 flex flex-wrap items-center gap-2">{children}</div> : null}
     </div>
   );
 }
@@ -213,7 +260,7 @@ export async function UnitLinkedContents({
               <Button size="sm" asChild>
                 <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=owner`}>
                   <Plus className="h-4 w-4" />
-                  Cadastrar
+                  Adicionar
                 </Link>
               </Button>
             )}
@@ -228,19 +275,20 @@ export async function UnitLinkedContents({
                     people={householdResidents}
                     role="owner"
                     label="Definir como proprietário"
-                    hint="Use um morador que já está no cadastro. Ele deixa de aparecer como morador e passa a ser o proprietário."
+                    hint="Use um morador que já está no cadastro."
                   />
                 )}
               </>
             ) : (
-              owners.map((resident) => (
-                <div key={resident.id} className="rounded-lg border bg-muted/30 p-4">
-                  <p className="font-semibold">{resident.full_name}</p>
-                  <div className="mt-2">
-                    <PersonContact email={resident.email} phone={resident.phone} />
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <Button variant="ghost" size="sm" asChild>
+              <div className="grid gap-3 md:grid-cols-2">
+                {owners.map((resident) => (
+                  <PersonTile
+                    key={resident.id}
+                    person={resident}
+                    badge="Proprietário"
+                    accentClass="border-l-sky-500"
+                  >
+                    <Button variant="outline" size="sm" asChild>
                       <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
                         {permissions.canManageResidents ? "Editar" : "Detalhes"}
                       </Link>
@@ -253,9 +301,9 @@ export async function UnitLinkedContents({
                         roleLabel="Proprietário"
                       />
                     )}
-                  </div>
-                </div>
-              ))
+                  </PersonTile>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -271,7 +319,7 @@ export async function UnitLinkedContents({
               <Button size="sm" asChild>
                 <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=tenant`}>
                   <Plus className="h-4 w-4" />
-                  Cadastrar
+                  Adicionar
                 </Link>
               </Button>
             )}
@@ -280,7 +328,7 @@ export async function UnitLinkedContents({
             {tenants.length === 0 ? (
               <>
                 <p className="text-sm text-muted-foreground">
-                  Nenhum {tenantLabel.toLowerCase()} nesta unidade. O proprietário não muda.
+                  Nenhum {tenantLabel.toLowerCase()} nesta unidade.
                 </p>
                 {canEndOccupancy && (
                   <ExistingCadastroChoices
@@ -288,19 +336,20 @@ export async function UnitLinkedContents({
                     people={householdResidents}
                     role="tenant"
                     label={`Definir como ${tenantLabel.toLowerCase()}`}
-                    hint={`Use um morador que já está no cadastro. Ele passa a ser ${tenantLabel.toLowerCase()} e o proprietário continua o mesmo.`}
+                    hint="O proprietário continua o mesmo."
                   />
                 )}
               </>
             ) : (
-              tenants.map((resident) => (
-                <div key={resident.id} className="rounded-lg border p-4">
-                  <p className="font-semibold">{resident.full_name}</p>
-                  <div className="mt-2">
-                    <PersonContact email={resident.email} phone={resident.phone} />
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <Button variant="ghost" size="sm" asChild>
+              <div className="grid gap-3 md:grid-cols-2">
+                {tenants.map((resident) => (
+                  <PersonTile
+                    key={resident.id}
+                    person={resident}
+                    badge={tenantLabel}
+                    accentClass="border-l-amber-500"
+                  >
+                    <Button variant="outline" size="sm" asChild>
                       <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
                         {permissions.canManageResidents ? "Editar" : "Detalhes"}
                       </Link>
@@ -313,9 +362,9 @@ export async function UnitLinkedContents({
                         roleLabel={tenantLabel}
                       />
                     )}
-                  </div>
-                </div>
-              ))
+                  </PersonTile>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -331,78 +380,53 @@ export async function UnitLinkedContents({
                   href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=${commercial ? "employee" : "dependent"}`}
                 >
                   <Plus className="h-4 w-4" />
-                  Cadastrar
+                  Adicionar
                 </Link>
               </Button>
             )}
           </CardHeader>
           <CardContent>
             {tenants.length > 0 && !commercial ? (
-              <p className="mb-3 text-sm text-muted-foreground">
-                O proprietário não mora nesta unidade. Aqui ficam os moradores que acompanham o
-                inquilino.
+              <p className="text-sm text-muted-foreground">
+                O proprietário não mora nesta unidade.
               </p>
             ) : null}
             {householdResidents.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                {commercial
-                  ? "Nenhuma outra pessoa nesta unidade."
-                  : tenants.length > 0
-                    ? "Nenhum morador além do inquilino."
-                    : "Nenhum morador além do proprietário."}
+                {commercial ? "Nenhuma outra pessoa nesta unidade." : "Nenhum morador nesta unidade."}
               </p>
             ) : (
-              <div className="overflow-hidden rounded-lg border">
-                <table className="w-full text-sm">
-                  <thead className="border-b bg-muted/40">
-                    <tr>
-                      <th className="px-3 py-2 text-left font-medium">Nome</th>
-                      <th className="px-3 py-2 text-left font-medium">Tipo</th>
-                      <th className="px-3 py-2 text-left font-medium">Contato</th>
-                      <th className="px-3 py-2 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {householdResidents.map((resident) => (
-                      <tr key={resident.id} className="border-b last:border-0">
-                        <td className="px-3 py-2 font-medium">{resident.full_name}</td>
-                        <td className="px-3 py-2">
-                          <Badge className="border bg-background">
-                            {getResidentTypeLabel(resident.type, { commercial })}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {resident.phone ?? resident.email ?? "—"}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="flex flex-wrap justify-end gap-2">
-                            {canEndOccupancy && (
-                              <>
-                                <AssignResidentRoleButton
-                                  condoSlug={condoSlug}
-                                  residentId={resident.id}
-                                  role="owner"
-                                  label="Proprietário"
-                                />
-                                <AssignResidentRoleButton
-                                  condoSlug={condoSlug}
-                                  residentId={resident.id}
-                                  role="tenant"
-                                  label={tenantLabel}
-                                />
-                              </>
-                            )}
-                            <Button variant="ghost" size="sm" asChild>
-                              <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                                {permissions.canManageResidents ? "Editar" : "Detalhes"}
-                              </Link>
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="grid gap-3 md:grid-cols-2">
+                {householdResidents.map((resident) => (
+                  <PersonTile
+                    key={resident.id}
+                    person={resident}
+                    badge={getResidentTypeLabel(resident.type, { commercial })}
+                    accentClass="border-l-emerald-500"
+                  >
+                    {canEndOccupancy && (
+                      <>
+                        <AssignResidentRoleButton
+                          condoSlug={condoSlug}
+                          residentId={resident.id}
+                          role="owner"
+                          label="Proprietário"
+                        />
+                        <AssignResidentRoleButton
+                          condoSlug={condoSlug}
+                          residentId={resident.id}
+                          role="tenant"
+                          label={tenantLabel}
+                        />
+                      </>
+                    )}
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
+                        {permissions.canManageResidents ? "Editar" : "Detalhes"}
+                      </Link>
+                    </Button>
+                  </PersonTile>
+                ))}
               </div>
             )}
           </CardContent>
@@ -417,85 +441,69 @@ export async function UnitLinkedContents({
               <Button size="sm" asChild>
                 <Link href={`/app/${condoSlug}/residents/new?unit=${unit.id}&type=employee`}>
                   <Plus className="h-4 w-4" />
-                  Cadastrar
+                  Adicionar
                 </Link>
               </Button>
             )}
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Diarista, caseiro e demais funcionários da unidade. Eles não entram como morador nem
-              como inquilino.
-            </p>
             {employees.length === 0 ? (
               <p className="text-sm text-muted-foreground">Nenhum funcionário nesta unidade.</p>
             ) : (
-              employees.map((employee) => (
-                <div key={employee.id} className="space-y-3 rounded-lg border p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg border bg-muted">
-                        {employee.photo_url ? (
-                          <Image
-                            src={toProtectedUploadSrc(employee.photo_url)}
-                            alt={employee.full_name}
-                            fill
-                            className="object-cover"
-                            unoptimized
-                          />
-                        ) : (
-                          <span className="flex h-full items-center justify-center px-1 text-center text-[10px] text-muted-foreground">
-                            Sem foto
-                          </span>
-                        )}
-                      </div>
-                      <div>
-                        <p className="font-medium">{employee.full_name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {employee.phone ?? employee.email ?? "Sem contato"}
-                        </p>
-                      </div>
-                    </div>
-                    <Button variant="ghost" size="sm" asChild>
+              <div className="grid gap-3 md:grid-cols-2">
+                {employees.map((employee) => (
+                  <PersonTile
+                    key={employee.id}
+                    person={employee}
+                    badge="Funcionário"
+                    accentClass="border-l-orange-500"
+                  >
+                    <Button variant="outline" size="sm" asChild>
                       <Link href={`/app/${condoSlug}/residents/${employee.id}`}>
                         {permissions.canManageResidents ? "Editar" : "Detalhes"}
                       </Link>
                     </Button>
-                  </div>
-                  {canSyncEmployeeFace && faceDevices.length > 0 ? (
-                    employee.photo_url ? (
-                      <div className="space-y-3 border-t pt-3">
-                        <p className="text-sm text-muted-foreground">
-                          Marque os aparelhos faciais da torre. Ao salvar, o rosto da foto é
-                          sincronizado.
-                        </p>
-                        <ResidentAccessGrantsForm
-                          condoSlug={condoSlug}
-                          residentId={employee.id}
-                          accessDevices={faceDevices}
-                          defaultAccessDeviceIds={(employeeDeviceIds.get(employee.id) ?? []).filter(
-                            (deviceId) => faceDevices.some((device) => device.id === deviceId),
+                    {canSyncEmployeeFace && faceDevices.length > 0 ? (
+                      <details className="w-full basis-full">
+                        <summary className="cursor-pointer text-sm text-muted-foreground">
+                          Sincronizar aparelhos faciais
+                        </summary>
+                        <div className="mt-3 space-y-3">
+                          {employee.photo_url ? (
+                            <>
+                              <ResidentAccessGrantsForm
+                                condoSlug={condoSlug}
+                                residentId={employee.id}
+                                accessDevices={faceDevices}
+                                defaultAccessDeviceIds={(
+                                  employeeDeviceIds.get(employee.id) ?? []
+                                ).filter((deviceId) =>
+                                  faceDevices.some((device) => device.id === deviceId),
+                                )}
+                                preservedDeviceIds={(employeeDeviceIds.get(employee.id) ?? []).filter(
+                                  (deviceId) => !faceDevices.some((device) => device.id === deviceId),
+                                )}
+                                submitLabel="Sincronizar nos aparelhos"
+                              />
+                              <ResidentAccessSyncButton
+                                condoSlug={condoSlug}
+                                residentId={employee.id}
+                                hasAccessGrants={
+                                  (employeeDeviceIds.get(employee.id) ?? []).length > 0
+                                }
+                              />
+                            </>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">
+                              Falta a foto do rosto para enviar aos aparelhos.
+                            </p>
                           )}
-                          preservedDeviceIds={(employeeDeviceIds.get(employee.id) ?? []).filter(
-                            (deviceId) => !faceDevices.some((device) => device.id === deviceId),
-                          )}
-                          submitLabel="Sincronizar nos aparelhos"
-                        />
-                        <ResidentAccessSyncButton
-                          condoSlug={condoSlug}
-                          residentId={employee.id}
-                          hasAccessGrants={(employeeDeviceIds.get(employee.id) ?? []).length > 0}
-                        />
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        Falta a foto do rosto. Sem ela o síndico e a portaria não conseguem
-                        sincronizar este funcionário nos aparelhos.
-                      </p>
-                    )
-                  ) : null}
-                </div>
-              ))
+                        </div>
+                      </details>
+                    ) : null}
+                  </PersonTile>
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
@@ -519,9 +527,7 @@ export async function UnitLinkedContents({
                     {getResidentTypeLabel(resident.type, { commercial })}
                   </Badge>
                 </div>
-                <div className="mt-2">
-                  <PersonContact email={resident.email} phone={resident.phone} />
-                </div>
+                <PersonLines email={resident.email} phone={resident.phone} />
               </div>
             ))}
           </CardContent>

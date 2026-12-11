@@ -26,6 +26,31 @@ import { ResidentFilters } from "@/components/residents/resident-filters";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+function ResidentContact({
+  phone,
+  email,
+}: {
+  phone: string | null;
+  email: string | null;
+}) {
+  if (!phone && !email) {
+    return <span>—</span>;
+  }
+
+  return (
+    <div className="space-y-0.5">
+      {phone ? (
+        <a href={`tel:${phone.replace(/\s/g, "")}`} className="font-medium text-foreground">
+          {phone}
+        </a>
+      ) : (
+        <span>Sem telefone</span>
+      )}
+      {email ? <div className="text-xs">{email}</div> : null}
+    </div>
+  );
+}
+
 interface ResidentsPageProps {
   params: Promise<{ condoSlug: string }>;
   searchParams: Promise<{ tower?: string; unit?: string; condominium?: string; q?: string }>;
@@ -206,7 +231,7 @@ async function ResidentsContent({
                       </Badge>
                     </MobileRecordRow>
                     <MobileRecordRow label="Contato">
-                      {resident.email ?? resident.phone ?? "—"}
+                      <ResidentContact phone={resident.phone} email={resident.email} />
                     </MobileRecordRow>
                   </>
                 )}
@@ -248,7 +273,7 @@ async function ResidentsContent({
                               </Badge>
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">
-                              {resident.email ?? resident.phone ?? "—"}
+                              <ResidentContact phone={resident.phone} email={resident.email} />
                             </td>
                           </>
                         )}
@@ -351,7 +376,7 @@ async function ResidentsContent({
                       </Badge>
                     </MobileRecordRow>
                     <MobileRecordRow label="Contato">
-                      {resident.email ?? resident.phone ?? "—"}
+                      <ResidentContact phone={resident.phone} email={resident.email} />
                     </MobileRecordRow>
                   </>
                 )}
@@ -393,7 +418,7 @@ async function ResidentsContent({
                               </Badge>
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">
-                              {resident.email ?? resident.phone ?? "—"}
+                              <ResidentContact phone={resident.phone} email={resident.email} />
                             </td>
                           </>
                         )}
@@ -526,7 +551,7 @@ async function ResidentsContent({
                     </Badge>
                   </MobileRecordRow>
                   <MobileRecordRow label="Contato">
-                    {resident.email ?? resident.phone ?? "—"}
+                    <ResidentContact phone={resident.phone} email={resident.email} />
                   </MobileRecordRow>
                 </>
               )}
@@ -568,7 +593,7 @@ async function ResidentsContent({
                             </Badge>
                           </td>
                           <td className="px-4 py-3 text-muted-foreground">
-                            {resident.email ?? resident.phone ?? "—"}
+                            <ResidentContact phone={resident.phone} email={resident.email} />
                           </td>
                         </>
                       )}
