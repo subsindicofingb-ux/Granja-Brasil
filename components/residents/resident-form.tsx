@@ -150,7 +150,7 @@ export function ResidentForm({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="type">{commercial ? "Tipo" : "Tipo de morador"}</Label>
+        <Label htmlFor="type">Tipo</Label>
         <select
           id="type"
           name="type"

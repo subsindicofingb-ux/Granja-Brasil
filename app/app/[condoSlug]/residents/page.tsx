@@ -11,7 +11,8 @@ import { resolveDoormanOperationalPanel } from "@/lib/condominiums/doorman-panel
 import { getCondominiumBySlug } from "@/lib/services/condominiums-admin";
 import { listTowersByCondominium } from "@/lib/services/towers";
 import { listUnitsByCondominium } from "@/lib/services/units";
-import { listResidentsByCondominium } from "@/lib/services/residents";
+import { listResidentsByCondominium, type ResidentWithUnit } from "@/lib/services/residents";
+import { RESIDENT_TYPES } from "@/lib/constants";
 import { getResidentTypeLabel, formatUnitOptionLabel } from "@/lib/residents/labels";
 import { isValidUuid } from "@/lib/utils";
 import { ErrorAlert } from "@/components/shared/feedback";
@@ -51,6 +52,137 @@ function ResidentContact({
   );
 }
 
+const RESIDENTIAL_GROUPS = [
+  { title: "Proprietários", types: [RESIDENT_TYPES.OWNER] },
+  { title: "Inquilinos", types: [RESIDENT_TYPES.TENANT] },
+  { title: "Moradores", types: [RESIDENT_TYPES.DEPENDENT, RESIDENT_TYPES.RESPONSIBLE] },
+  { title: "Funcionários", types: [RESIDENT_TYPES.EMPLOYEE] },
+] as const;
+
+const COMMERCIAL_GROUPS = [
+  { title: "Funcionários", types: [RESIDENT_TYPES.EMPLOYEE] },
+  { title: "Proprietários", types: [RESIDENT_TYPES.OWNER] },
+  { title: "Locatários", types: [RESIDENT_TYPES.TENANT] },
+] as const;
+
+function ResidentsByType({
+  residents,
+  commercial,
+  limitedConsult,
+  condoSlug,
+  canManage,
+  unitLabel,
+}: {
+  residents: ResidentWithUnit[];
+  commercial: boolean;
+  limitedConsult: boolean;
+  condoSlug: string;
+  canManage: boolean;
+  unitLabel: (resident: ResidentWithUnit) => string;
+}) {
+  const groups: Array<{ title: string; people: ResidentWithUnit[] }> = (
+    commercial ? COMMERCIAL_GROUPS : RESIDENTIAL_GROUPS
+  )
+    .map((group) => ({
+      title: group.title,
+      people: residents.filter((resident) =>
+        (group.types as readonly string[]).includes(resident.type),
+      ),
+    }))
+    .filter((group) => group.people.length > 0);
+
+  const knownTypes = new Set(
+    (commercial ? COMMERCIAL_GROUPS : RESIDENTIAL_GROUPS).flatMap((group) => group.types),
+  );
+  const ungrouped = residents.filter((resident) => !knownTypes.has(resident.type as never));
+  if (ungrouped.length > 0) {
+    groups.push({ title: "Outros", people: ungrouped });
+  }
+
+  return (
+    <div className="space-y-6">
+      {groups.map((group) => (
+        <section key={group.title} className="space-y-3">
+          <h2 className="text-sm font-semibold tracking-tight">{group.title}</h2>
+          <ResponsiveRecords
+            mobile={group.people.map((resident) => (
+              <MobileRecordCard key={resident.id}>
+                <p className="min-w-0 text-base font-semibold leading-snug">{resident.full_name}</p>
+                <MobileRecordRow label="Unidade">{unitLabel(resident)}</MobileRecordRow>
+                {!limitedConsult && (
+                  <>
+                    <MobileRecordRow label="Tipo">
+                      <Badge className="border bg-background">
+                        {getResidentTypeLabel(resident.type, { commercial })}
+                      </Badge>
+                    </MobileRecordRow>
+                    <MobileRecordRow label="Telefone">
+                      <ResidentContact phone={resident.phone} email={resident.email} />
+                    </MobileRecordRow>
+                  </>
+                )}
+                <Button className="mt-1 w-full min-h-11" variant="outline" asChild>
+                  <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
+                    {canManage ? "Editar" : "Detalhes"}
+                  </Link>
+                </Button>
+              </MobileRecordCard>
+            ))}
+            desktop={
+              <div className="overflow-x-auto rounded-xl border bg-card shadow-sm">
+                <table className="w-full min-w-[40rem] text-sm">
+                  <thead className="border-b bg-muted/40">
+                    <tr>
+                      <th className="px-4 py-3 text-left font-medium">Nome</th>
+                      <th className="px-4 py-3 text-left font-medium">Unidade</th>
+                      {!limitedConsult && (
+                        <>
+                          <th className="px-4 py-3 text-left font-medium">Tipo</th>
+                          <th className="w-56 px-4 py-3 text-left font-medium">Telefone</th>
+                        </>
+                      )}
+                      <th className="px-4 py-3 text-right font-medium">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.people.map((resident) => (
+                      <tr key={resident.id} className="border-b last:border-0">
+                        <td className="px-4 py-3 font-medium">{resident.full_name}</td>
+                        <td className="max-w-xs px-4 py-3 text-muted-foreground">
+                          {unitLabel(resident)}
+                        </td>
+                        {!limitedConsult && (
+                          <>
+                            <td className="px-4 py-3">
+                              <Badge className="border bg-background">
+                                {getResidentTypeLabel(resident.type, { commercial })}
+                              </Badge>
+                            </td>
+                            <td className="px-4 py-3 text-muted-foreground">
+                              <ResidentContact phone={resident.phone} email={resident.email} />
+                            </td>
+                          </>
+                        )}
+                        <td className="px-4 py-3 text-right">
+                          <Button variant="ghost" size="sm" asChild>
+                            <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
+                              {canManage ? "Editar" : "Detalhes"}
+                            </Link>
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            }
+          />
+        </section>
+      ))}
+    </div>
+  );
+}
+
 interface ResidentsPageProps {
   params: Promise<{ condoSlug: string }>;
   searchParams: Promise<{ tower?: string; unit?: string; condominium?: string; q?: string }>;
@@ -73,7 +205,7 @@ async function ResidentsHeader({ condoSlug }: { condoSlug: string }) {
           ? "Funcionários, proprietários e locatários."
           : access.permissions.canConsultResidents && !access.permissions.canManageResidents
             ? "Consulta de moradores cadastrados nas unidades."
-            : "Proprietários, inquilinos, moradores e responsáveis."
+            : "Separados por proprietário, inquilino, morador e funcionário."
       }
       action={
         access.permissions.canManageResidents ? (
@@ -216,80 +348,13 @@ async function ResidentsContent({
             />
           )
         ) : (
-          <ResponsiveRecords
-            mobile={residents.map((resident) => (
-              <MobileRecordCard key={resident.id}>
-                <p className="min-w-0 text-base font-semibold leading-snug">{resident.full_name}</p>
-                <MobileRecordRow label="Unidade">
-                  {formatUnitOptionLabel(resident.unit, condominiumNamesById)}
-                </MobileRecordRow>
-                {!limitedConsult && (
-                  <>
-                    <MobileRecordRow label="Tipo">
-                      <Badge className="border bg-background">
-                        {getResidentTypeLabel(resident.type, { commercial })}
-                      </Badge>
-                    </MobileRecordRow>
-                    <MobileRecordRow label="Contato">
-                      <ResidentContact phone={resident.phone} email={resident.email} />
-                    </MobileRecordRow>
-                  </>
-                )}
-                <Button className="mt-1 w-full min-h-11" variant="outline" asChild>
-                  <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                    {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                  </Link>
-                </Button>
-              </MobileRecordCard>
-            ))}
-            desktop={
-              <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                <table className="w-full text-sm">
-                  <thead className="border-b bg-muted/40">
-                    <tr>
-                      <th className="px-4 py-3 text-left font-medium">Nome</th>
-                      <th className="px-4 py-3 text-left font-medium">Unidade</th>
-                      {!limitedConsult && (
-                        <>
-                          <th className="px-4 py-3 text-left font-medium">Tipo</th>
-                          <th className="px-4 py-3 text-left font-medium">Contato</th>
-                        </>
-                      )}
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {residents.map((resident) => (
-                      <tr key={resident.id} className="border-b last:border-0">
-                        <td className="px-4 py-3 font-medium">{resident.full_name}</td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {formatUnitOptionLabel(resident.unit, condominiumNamesById)}
-                        </td>
-                        {!limitedConsult && (
-                          <>
-                            <td className="px-4 py-3">
-                              <Badge className="border bg-background">
-                                {getResidentTypeLabel(resident.type, { commercial })}
-                              </Badge>
-                            </td>
-                            <td className="px-4 py-3 text-muted-foreground">
-                              <ResidentContact phone={resident.phone} email={resident.email} />
-                            </td>
-                          </>
-                        )}
-                        <td className="px-4 py-3 text-right">
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                              {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                            </Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            }
+          <ResidentsByType
+            residents={residents}
+            commercial={commercial}
+            limitedConsult={limitedConsult}
+            condoSlug={condoSlug}
+            canManage={access.permissions.canManageResidents}
+            unitLabel={(resident) => formatUnitOptionLabel(resident.unit, condominiumNamesById)}
           />
         )}
       </div>
@@ -361,80 +426,13 @@ async function ResidentsContent({
             }
           />
         ) : (
-          <ResponsiveRecords
-            mobile={residents.map((resident) => (
-              <MobileRecordCard key={resident.id}>
-                <p className="min-w-0 text-base font-semibold leading-snug">{resident.full_name}</p>
-                <MobileRecordRow label="Unidade">
-                  {formatUnitOptionLabel(resident.unit, panel.condominiumNamesById)}
-                </MobileRecordRow>
-                {!limitedConsult && (
-                  <>
-                    <MobileRecordRow label="Tipo">
-                      <Badge className="border bg-background">
-                        {getResidentTypeLabel(resident.type, { commercial })}
-                      </Badge>
-                    </MobileRecordRow>
-                    <MobileRecordRow label="Contato">
-                      <ResidentContact phone={resident.phone} email={resident.email} />
-                    </MobileRecordRow>
-                  </>
-                )}
-                <Button className="mt-1 w-full min-h-11" variant="outline" asChild>
-                  <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                    {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                  </Link>
-                </Button>
-              </MobileRecordCard>
-            ))}
-            desktop={
-              <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                <table className="w-full text-sm">
-                  <thead className="border-b bg-muted/40">
-                    <tr>
-                      <th className="px-4 py-3 text-left font-medium">Nome</th>
-                      <th className="px-4 py-3 text-left font-medium">Unidade</th>
-                      {!limitedConsult && (
-                        <>
-                          <th className="px-4 py-3 text-left font-medium">Tipo</th>
-                          <th className="px-4 py-3 text-left font-medium">Contato</th>
-                        </>
-                      )}
-                      <th className="px-4 py-3 text-right font-medium">Ações</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {residents.map((resident) => (
-                      <tr key={resident.id} className="border-b last:border-0">
-                        <td className="px-4 py-3 font-medium">{resident.full_name}</td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {formatUnitOptionLabel(resident.unit, panel.condominiumNamesById)}
-                        </td>
-                        {!limitedConsult && (
-                          <>
-                            <td className="px-4 py-3">
-                              <Badge className="border bg-background">
-                                {getResidentTypeLabel(resident.type, { commercial })}
-                              </Badge>
-                            </td>
-                            <td className="px-4 py-3 text-muted-foreground">
-                              <ResidentContact phone={resident.phone} email={resident.email} />
-                            </td>
-                          </>
-                        )}
-                        <td className="px-4 py-3 text-right">
-                          <Button variant="ghost" size="sm" asChild>
-                            <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                              {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                            </Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            }
+          <ResidentsByType
+            residents={residents}
+            commercial={commercial}
+            limitedConsult={limitedConsult}
+            condoSlug={condoSlug}
+            canManage={access.permissions.canManageResidents}
+            unitLabel={(resident) => formatUnitOptionLabel(resident.unit, panel.condominiumNamesById)}
           />
         )}
       </div>
@@ -536,80 +534,13 @@ async function ResidentsContent({
           />
         )
       ) : (
-        <ResponsiveRecords
-          mobile={filteredResidents.map((resident) => (
-            <MobileRecordCard key={resident.id}>
-              <p className="min-w-0 text-base font-semibold leading-snug">{resident.full_name}</p>
-              <MobileRecordRow label="Unidade">
-                {formatUnitOptionLabel(resident.unit)}
-              </MobileRecordRow>
-              {!limitedConsult && (
-                <>
-                  <MobileRecordRow label="Tipo">
-                    <Badge className="border bg-background">
-                      {getResidentTypeLabel(resident.type, { commercial })}
-                    </Badge>
-                  </MobileRecordRow>
-                  <MobileRecordRow label="Contato">
-                    <ResidentContact phone={resident.phone} email={resident.email} />
-                  </MobileRecordRow>
-                </>
-              )}
-              <Button className="mt-1 w-full min-h-11" variant="outline" asChild>
-                <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                  {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                </Link>
-              </Button>
-            </MobileRecordCard>
-          ))}
-          desktop={
-            <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-              <table className="w-full text-sm">
-                <thead className="border-b bg-muted/40">
-                  <tr>
-                    <th className="px-4 py-3 text-left font-medium">Nome</th>
-                    <th className="px-4 py-3 text-left font-medium">Unidade</th>
-                    {!limitedConsult && (
-                      <>
-                        <th className="px-4 py-3 text-left font-medium">Tipo</th>
-                        <th className="px-4 py-3 text-left font-medium">Contato</th>
-                      </>
-                    )}
-                    <th className="px-4 py-3 text-right font-medium">Ações</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredResidents.map((resident) => (
-                    <tr key={resident.id} className="border-b last:border-0">
-                      <td className="px-4 py-3 font-medium">{resident.full_name}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatUnitOptionLabel(resident.unit)}
-                      </td>
-                      {!limitedConsult && (
-                        <>
-                          <td className="px-4 py-3">
-                            <Badge className="border bg-background">
-                              {getResidentTypeLabel(resident.type, { commercial })}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-muted-foreground">
-                            <ResidentContact phone={resident.phone} email={resident.email} />
-                          </td>
-                        </>
-                      )}
-                      <td className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" asChild>
-                          <Link href={`/app/${condoSlug}/residents/${resident.id}`}>
-                            {access.permissions.canManageResidents ? "Editar" : "Detalhes"}
-                          </Link>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          }
+        <ResidentsByType
+          residents={filteredResidents}
+          commercial={commercial}
+          limitedConsult={limitedConsult}
+          condoSlug={condoSlug}
+          canManage={access.permissions.canManageResidents}
+          unitLabel={(resident) => formatUnitOptionLabel(resident.unit)}
         />
       )}
     </div>

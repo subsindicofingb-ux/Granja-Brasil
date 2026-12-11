@@ -207,40 +207,41 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
     accessDevicesByCondominiumId,
   );
 
+  const typeLabel = getResidentTypeLabel(resident.type, {
+    commercial: isCommercialCondominium(access.condominium),
+  });
+
   return (
-    <div className="mx-auto max-w-lg space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-lg space-y-6">
       <PageHeader
         title={resident.full_name}
-        description={canEdit ? "Edite os dados do morador." : "Detalhes do morador."}
+        description={
+          canEdit ? `Cadastro de ${typeLabel.toLowerCase()}.` : `Consulta de ${typeLabel.toLowerCase()}.`
+        }
       />
 
-      <Card>
+      <Card className="min-w-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-base">
-            {canEdit ? "Editar morador" : "Informações"}
+            {canEdit ? `Editar ${typeLabel.toLowerCase()}` : typeLabel}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-            <ResidentPhotoPreview fullName={resident.full_name} photoUrl={resident.photo_url} />
-            {!canEdit && canUploadPhoto && (
-              <div className="flex-1">
-                <ResidentPhotoForm
-                  condoSlug={condoSlug}
-                  residentId={resident.id}
-                  currentPhotoUrl={resident.photo_url}
-                  enableCamera={access.permissions.canConsultResidents}
-                />
-              </div>
-            )}
-            {canEdit && (
-              <p className="text-sm text-muted-foreground sm:pt-2">
-                {resident.photo_url
-                  ? "Para alterar a foto, use o campo no formulário abaixo."
-                  : "Inclua a foto no formulário abaixo."}
-              </p>
-            )}
-          </div>
+        <CardContent className="min-w-0 space-y-6">
+          {!canEdit ? (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <ResidentPhotoPreview fullName={resident.full_name} photoUrl={resident.photo_url} />
+              {canUploadPhoto ? (
+                <div className="min-w-0 flex-1">
+                  <ResidentPhotoForm
+                    condoSlug={condoSlug}
+                    residentId={resident.id}
+                    currentPhotoUrl={resident.photo_url}
+                    enableCamera={access.permissions.canConsultResidents}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           {canEdit ? (
             <div className="space-y-6">
