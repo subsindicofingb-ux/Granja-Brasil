@@ -80,8 +80,9 @@ export function UnitNotificationForm({
       <FormAlert error={state.error} success={state.success} />
 
       <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-sm text-sky-950">
-        A notificação será entregue ao morador responsável da unidade selecionada. Anexe um
-        comprovante quando necessário.
+        A notificação vai para quem estiver marcado como Responsável. Se ninguém estiver
+        marcado, vai para o inquilino ou para o proprietário da unidade. Anexe um comprovante
+        quando necessário.
       </div>
 
       {condominiums.length > 1 && (

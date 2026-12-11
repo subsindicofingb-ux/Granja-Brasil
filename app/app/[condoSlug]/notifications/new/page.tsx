@@ -33,8 +33,8 @@ export default async function NewNotificationPage({ params }: NewNotificationPag
         title="Nova notificação"
         description={
           severalTowers
-            ? "Escolha a unidade em qualquer torre. A mensagem vai ao morador responsável."
-            : "Notifique uma unidade do condomínio. A mensagem vai ao morador responsável."
+            ? "Escolha a unidade em qualquer torre. A mensagem vai ao responsável, ou ao inquilino ou proprietário."
+            : "Notifique uma unidade do condomínio. A mensagem vai ao responsável, ou ao inquilino ou proprietário."
         }
       />
 

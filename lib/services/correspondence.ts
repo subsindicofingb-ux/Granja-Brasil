@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
-import { DEMO_CONDO_SLUG, RESIDENT_TYPES } from "@/lib/constants";
+import { DEMO_CONDO_SLUG } from "@/lib/constants";
 import type { CorrespondenceNotice } from "@/lib/correspondence/types";
+import { getUnitResponsibleProfileId } from "@/lib/services/notifications";
 import { listResidentsByCondominium } from "@/lib/services/residents";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 import { CORRESPONDENCE_RECIPIENT_OTHER } from "@/lib/validations/doorman.schema";
@@ -173,34 +174,6 @@ async function enrichCorrespondenceRows(rows: CorrespondenceRow[]): Promise<Corr
       condominiumName: condominiumNameMap.get(row.condominium_id),
     }),
   );
-}
-
-export async function getUnitResponsibleProfileId(
-  unitId: string,
-): Promise<ServiceResult<string>> {
-  const supabase = await createClient();
-
-  const { data, error } = await supabase
-    .from("residents")
-    .select("profile_id")
-    .eq("unit_id", unitId)
-    .eq("type", RESIDENT_TYPES.RESPONSIBLE)
-    .not("profile_id", "is", null)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  if (error) {
-    return serviceError(mapSupabaseError(error));
-  }
-
-  if (!data?.profile_id) {
-    return serviceError(
-      "Esta unidade não possui morador responsável cadastrado.",
-    );
-  }
-
-  return serviceOk(data.profile_id);
 }
 
 export async function resolveCorrespondenceTargetProfile(input: {

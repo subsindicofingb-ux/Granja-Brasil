@@ -12,10 +12,7 @@ import { removeResidentFromAccessDevicesForDelete } from "@/lib/services/access-
 import { revokeResidentMembershipIfOrphaned } from "@/lib/auth/membership-cleanup";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 import { isMissingColumnError } from "@/lib/occupancy/occupant";
-import {
-  classificationWasSet,
-  type ResidentClassification,
-} from "@/lib/residents/classification";
+import { type ResidentClassification } from "@/lib/residents/classification";
 import { resolveUnitContext } from "@/lib/services/unit-access";
 
 export type ResidentWithUnit = Resident & {
@@ -142,6 +139,8 @@ const RESIDENT_SELECT = `
     )
   )
 `;
+
+const RESIDENT_SELECT_LIFE = RESIDENT_SELECT.replace("\n  is_responsible,", "");
 
 function isResidentClassificationMissing(error: { message?: string } | null | undefined): boolean {
   return (
@@ -283,6 +282,12 @@ function classificationColumns(input: ResidentClassification) {
   };
 }
 
+function classificationNeedsLifeColumns(input: ResidentClassification): boolean {
+  return Boolean(
+    input.birthDate || input.relationship || !input.livesInUnit || input.conditions.length > 0,
+  );
+}
+
 export async function createResident(input: {
   condominiumId?: string;
   unitId: string;
@@ -330,8 +335,21 @@ export async function createResident(input: {
     .select(classification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
     .single();
 
+  if (
+    inserted.error &&
+    classification &&
+    isMissingColumnError(inserted.error, "is_responsible")
+  ) {
+    const { is_responsible: _ignored, ...lifeColumns } = classificationColumns(classification);
+    inserted = await supabase
+      .from("residents")
+      .insert({ ...baseRow, ...lifeColumns })
+      .select(RESIDENT_SELECT_LIFE)
+      .single();
+  }
+
   if (inserted.error && classification && isResidentClassificationMissing(inserted.error)) {
-    if (classificationWasSet(classification)) {
+    if (classificationNeedsLifeColumns(classification)) {
       return serviceError(CLASSIFICATION_SQL_HINT);
     }
 
@@ -402,8 +420,18 @@ export async function updateResident(input: {
     .select(classification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
     .single();
 
+  if (updated.error && classification && isMissingColumnError(updated.error, "is_responsible")) {
+    const { is_responsible: _ignored, ...lifeColumns } = classificationColumns(classification);
+    updated = await supabase
+      .from("residents")
+      .update({ ...baseRow, ...lifeColumns })
+      .eq("id", input.residentId)
+      .select(RESIDENT_SELECT_LIFE)
+      .single();
+  }
+
   if (updated.error && classification && isResidentClassificationMissing(updated.error)) {
-    if (classificationWasSet(classification)) {
+    if (classificationNeedsLifeColumns(classification)) {
       return serviceError(CLASSIFICATION_SQL_HINT);
     }
 

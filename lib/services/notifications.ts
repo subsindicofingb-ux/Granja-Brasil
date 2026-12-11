@@ -2,6 +2,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { RESIDENT_TYPES } from "@/lib/constants";
 import type { UnitNotificationReply, UnitNotificationWithDetails } from "@/lib/notifications/types";
+import {
+  activeUnitContacts,
+  pickUnitContact,
+  type UnitContactRow,
+} from "@/lib/residents/unit-contact";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 
 const NOTIFICATION_SELECT = `
@@ -96,51 +101,61 @@ async function getReadMap(notificationIds: string[], profileId: string, useAdmin
   return new Map((data ?? []).map((row) => [row.notification_id, row.read_at]));
 }
 
-async function getTargetResidentsMap(unitIds: string[], useAdmin = false) {
-  if (unitIds.length === 0) {
-    return new Map<string, { id: string; full_name: string }>();
-  }
+const UNIT_CONTACT_SELECTS = [
+  "id, full_name, unit_id, profile_id, type, is_responsible, lives_in_unit, occupancy_ended_at",
+  "id, full_name, unit_id, profile_id, type, is_responsible, lives_in_unit",
+  "id, full_name, unit_id, profile_id, type, lives_in_unit, occupancy_ended_at",
+  "id, full_name, unit_id, profile_id, type, is_responsible",
+  "id, full_name, unit_id, profile_id, type",
+] as const;
 
-  const supabase = await getDb(useAdmin);
-  const flagged = await supabase
-    .from("residents")
-    .select("id, full_name, unit_id, profile_id, type, is_responsible")
-    .in("unit_id", unitIds);
+function isMissingSchemaColumn(error: { message?: string } | null | undefined): boolean {
+  const message = (error?.message ?? "").toLowerCase();
+  return (
+    message.includes("does not exist") ||
+    message.includes("could not find") ||
+    message.includes("schema cache")
+  );
+}
 
-  const missingFlag =
-    Boolean(flagged.error) && (flagged.error?.message ?? "").toLowerCase().includes("is_responsible");
+async function loadUnitContacts(
+  supabase: Awaited<ReturnType<typeof getDb>>,
+  unitIds: string[],
+): Promise<{ rows: UnitContactRow[]; error: { message?: string } | null }> {
+  let lastError: { message?: string } | null = null;
 
-  const listed = missingFlag
-    ? await supabase
-        .from("residents")
-        .select("id, full_name, unit_id, profile_id, type")
-        .in("unit_id", unitIds)
-        .eq("type", RESIDENT_TYPES.RESPONSIBLE)
-    : flagged;
+  for (const columns of UNIT_CONTACT_SELECTS) {
+    const listed = await supabase
+      .from("residents")
+      .select(columns)
+      .in("unit_id", unitIds)
+      .order("created_at", { ascending: true });
 
-  const map = new Map<string, { id: string; full_name: string }>();
-  const rows = (listed.data ?? []) as unknown as Array<{
-    id: string;
-    full_name: string;
-    unit_id: string;
-    profile_id: string | null;
-    type: string;
-    is_responsible?: boolean | null;
-  }>;
+    if (!listed.error) {
+      return { rows: (listed.data ?? []) as unknown as UnitContactRow[], error: null };
+    }
 
-  for (const resident of rows) {
-    if (resident.profile_id && resident.is_responsible && !map.has(resident.unit_id)) {
-      map.set(resident.unit_id, { id: resident.id, full_name: resident.full_name });
+    lastError = listed.error;
+    if (!isMissingSchemaColumn(listed.error)) {
+      return { rows: [], error: listed.error };
     }
   }
 
-  for (const resident of rows) {
-    if (
-      resident.profile_id &&
-      resident.type === RESIDENT_TYPES.RESPONSIBLE &&
-      !map.has(resident.unit_id)
-    ) {
-      map.set(resident.unit_id, { id: resident.id, full_name: resident.full_name });
+  return { rows: [], error: lastError };
+}
+
+async function getResidentsByProfileId(unitIds: string[], useAdmin = false) {
+  const map = new Map<string, { id: string; full_name: string }>();
+  if (unitIds.length === 0) {
+    return map;
+  }
+
+  const supabase = await getDb(useAdmin);
+  const loaded = await loadUnitContacts(supabase, unitIds);
+
+  for (const resident of loaded.rows) {
+    if (resident.profile_id && !map.has(resident.profile_id)) {
+      map.set(resident.profile_id, { id: resident.id, full_name: resident.full_name });
     }
   }
 
@@ -315,7 +330,7 @@ async function mapNotificationRows(
     profileId,
     useAdmin,
   );
-  const residentMap = await getTargetResidentsMap(
+  const residentMap = await getResidentsByProfileId(
     [...new Set(rows.map((row) => row.target_unit_id))],
     useAdmin,
   );
@@ -323,7 +338,7 @@ async function mapNotificationRows(
   return rows.map((row) =>
     mapNotificationRow(row, {
       author: authorMap.get(row.created_by) ?? null,
-      targetResident: residentMap.get(row.target_unit_id) ?? null,
+      targetResident: residentMap.get(row.target_profile_id) ?? null,
       readAt: readMap.get(row.id) ?? null,
       recipientReadAt: recipientReadMap.get(row.id) ?? null,
       replySummary: replySummaryMap.get(row.id),
@@ -337,36 +352,20 @@ export async function getUnitResponsibleProfileId(
   useAdmin = false,
 ): Promise<ServiceResult<string>> {
   const supabase = await getDb(useAdmin);
+  const loaded = await loadUnitContacts(supabase, [unitId]);
 
-  const load = (withFlag: boolean) =>
-    supabase
-      .from("residents")
-      .select(withFlag ? "profile_id, type, is_responsible" : "profile_id, type")
-      .eq("unit_id", unitId)
-      .not("profile_id", "is", null)
-      .order("created_at", { ascending: true });
-
-  let listed = await load(true);
-  if (listed.error && (listed.error.message ?? "").toLowerCase().includes("is_responsible")) {
-    listed = await load(false);
+  if (loaded.error) {
+    return serviceError(mapSupabaseError({ message: loaded.error.message ?? "Erro ao buscar o responsável." }));
   }
 
-  if (listed.error) {
-    return serviceError(mapSupabaseError(listed.error));
-  }
-
-  const rows = (listed.data ?? []) as unknown as Array<{
-    profile_id: string | null;
-    type: string;
-    is_responsible?: boolean | null;
-  }>;
-  const chosen =
-    rows.find((row) => row.is_responsible && row.profile_id) ??
-    rows.find((row) => row.type === RESIDENT_TYPES.RESPONSIBLE && row.profile_id);
+  const chosen = pickUnitContact(loaded.rows);
 
   if (!chosen?.profile_id) {
+    const people = activeUnitContacts(loaded.rows);
     return serviceError(
-      "Esta unidade não possui responsável cadastrado. Marque Responsável no cadastro da pessoa.",
+      people.length === 0
+        ? "Esta unidade não tem pessoa cadastrada para receber a notificação."
+        : "A pessoa desta unidade ainda não tem acesso ao aplicativo. Aprove o cadastro dela para a notificação chegar.",
     );
   }
 
@@ -378,33 +377,26 @@ export async function isProfileUnitResponsible(input: {
   condominiumId: string;
 }): Promise<boolean> {
   const supabase = await createClient();
-
-  const withFlag = await supabase
+  const membership = await supabase
     .from("residents")
-    .select("id, type, is_responsible, units!inner(towers!inner(condominium_id))")
+    .select("unit_id, units!inner(towers!inner(condominium_id))")
     .eq("profile_id", input.profileId)
-    .eq("units.towers.condominium_id", input.condominiumId)
-    .limit(10);
+    .eq("units.towers.condominium_id", input.condominiumId);
 
-  if (withFlag.error && (withFlag.error.message ?? "").toLowerCase().includes("is_responsible")) {
-    const legacy = await supabase
-      .from("residents")
-      .select("id, units!inner(towers!inner(condominium_id))")
-      .eq("profile_id", input.profileId)
-      .eq("type", RESIDENT_TYPES.RESPONSIBLE)
-      .eq("units.towers.condominium_id", input.condominiumId)
-      .limit(1);
-
-    return !legacy.error && (legacy.data?.length ?? 0) > 0;
-  }
-
-  if (withFlag.error) {
+  if (membership.error || !membership.data?.length) {
     return false;
   }
 
-  return (withFlag.data ?? []).some(
-    (row) => row.is_responsible === true || row.type === RESIDENT_TYPES.RESPONSIBLE,
-  );
+  const unitIds = [...new Set(membership.data.map((row) => row.unit_id))];
+  const loaded = await loadUnitContacts(supabase, unitIds);
+  if (loaded.error) {
+    return false;
+  }
+
+  return unitIds.some((unitId) => {
+    const chosen = pickUnitContact(loaded.rows.filter((row) => row.unit_id === unitId));
+    return chosen?.profile_id === input.profileId;
+  });
 }
 
 export async function listUnitNotificationsForContext(input: {
