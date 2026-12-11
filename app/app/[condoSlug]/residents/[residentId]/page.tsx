@@ -271,6 +271,7 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                   birthDate: resident.birth_date,
                   relationship: resident.relationship,
                   livesInUnit: resident.lives_in_unit,
+                  isResponsible: resident.is_responsible,
                   conditions: resident.conditions,
                 }}
               />
@@ -328,6 +329,8 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                   <ResidentConditionBadges
                     relationship={resident.relationship}
                     livesInUnit={resident.lives_in_unit}
+                    isResponsible={resident.is_responsible}
+                    type={resident.type}
                     conditions={resident.conditions}
                   />
                 </span>
@@ -351,6 +354,12 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
               <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">Mora na unidade</span>
                 <span className="font-medium">{resident.lives_in_unit === false ? "Não" : "Sim"}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Responsável</span>
+                <span className="font-medium">
+                  {resident.is_responsible || resident.type === "responsible" ? "Sim" : "Não"}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">E-mail</span>

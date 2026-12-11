@@ -45,6 +45,7 @@ type ResidentRow = {
   birth_date?: string | null;
   relationship?: string | null;
   lives_in_unit?: boolean | null;
+  is_responsible?: boolean | null;
   conditions?: string[] | null;
   created_at: string;
   updated_at: string;
@@ -75,6 +76,7 @@ function mapResidentRow(row: ResidentRow): ResidentWithUnit {
     birth_date: row.birth_date ?? null,
     relationship: row.relationship ?? null,
     lives_in_unit: row.lives_in_unit ?? true,
+    is_responsible: row.is_responsible ?? row.type === "responsible",
     conditions: row.conditions ?? [],
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -125,6 +127,7 @@ const RESIDENT_SELECT = `
   relationship,
   lives_in_unit,
   conditions,
+  is_responsible,
   created_at,
   updated_at,
   units!inner (
@@ -145,12 +148,13 @@ function isResidentClassificationMissing(error: { message?: string } | null | un
     isMissingColumnError(error, "birth_date") ||
     isMissingColumnError(error, "relationship") ||
     isMissingColumnError(error, "lives_in_unit") ||
-    isMissingColumnError(error, "conditions")
+    isMissingColumnError(error, "conditions") ||
+    isMissingColumnError(error, "is_responsible")
   );
 }
 
 const CLASSIFICATION_SQL_HINT =
-  "Para gravar a condição do morador, execute o SQL 00083 no Supabase.";
+  "Para gravar a classificação, execute no Supabase os SQL 00083 e 00084.";
 
 export async function listResidentsByCondominium(
   options?: {
@@ -274,6 +278,7 @@ function classificationColumns(input: ResidentClassification) {
     birth_date: input.birthDate,
     relationship: input.relationship,
     lives_in_unit: input.livesInUnit,
+    is_responsible: input.isResponsible,
     conditions: input.conditions,
   };
 }

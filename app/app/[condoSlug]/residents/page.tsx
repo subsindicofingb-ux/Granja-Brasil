@@ -120,6 +120,8 @@ function ResidentsByType({
                         <ResidentConditionBadges
                           relationship={resident.relationship}
                           livesInUnit={resident.lives_in_unit}
+                          isResponsible={resident.is_responsible}
+                          type={resident.type}
                           conditions={resident.conditions}
                         />
                       </span>
@@ -169,6 +171,8 @@ function ResidentsByType({
                                 <ResidentConditionBadges
                                   relationship={resident.relationship}
                                   livesInUnit={resident.lives_in_unit}
+                                  isResponsible={resident.is_responsible}
+                                  type={resident.type}
                                   conditions={resident.conditions}
                                 />
                               </span>

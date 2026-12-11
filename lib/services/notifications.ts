@@ -102,15 +102,44 @@ async function getTargetResidentsMap(unitIds: string[], useAdmin = false) {
   }
 
   const supabase = await getDb(useAdmin);
-  const { data } = await supabase
+  const flagged = await supabase
     .from("residents")
-    .select("id, full_name, unit_id, profile_id, type")
-    .in("unit_id", unitIds)
-    .eq("type", RESIDENT_TYPES.RESPONSIBLE);
+    .select("id, full_name, unit_id, profile_id, type, is_responsible")
+    .in("unit_id", unitIds);
+
+  const missingFlag =
+    Boolean(flagged.error) && (flagged.error?.message ?? "").toLowerCase().includes("is_responsible");
+
+  const listed = missingFlag
+    ? await supabase
+        .from("residents")
+        .select("id, full_name, unit_id, profile_id, type")
+        .in("unit_id", unitIds)
+        .eq("type", RESIDENT_TYPES.RESPONSIBLE)
+    : flagged;
 
   const map = new Map<string, { id: string; full_name: string }>();
-  for (const resident of data ?? []) {
-    if (resident.profile_id) {
+  const rows = (listed.data ?? []) as unknown as Array<{
+    id: string;
+    full_name: string;
+    unit_id: string;
+    profile_id: string | null;
+    type: string;
+    is_responsible?: boolean | null;
+  }>;
+
+  for (const resident of rows) {
+    if (resident.profile_id && resident.is_responsible && !map.has(resident.unit_id)) {
+      map.set(resident.unit_id, { id: resident.id, full_name: resident.full_name });
+    }
+  }
+
+  for (const resident of rows) {
+    if (
+      resident.profile_id &&
+      resident.type === RESIDENT_TYPES.RESPONSIBLE &&
+      !map.has(resident.unit_id)
+    ) {
       map.set(resident.unit_id, { id: resident.id, full_name: resident.full_name });
     }
   }
@@ -309,27 +338,39 @@ export async function getUnitResponsibleProfileId(
 ): Promise<ServiceResult<string>> {
   const supabase = await getDb(useAdmin);
 
-  const { data, error } = await supabase
-    .from("residents")
-    .select("profile_id")
-    .eq("unit_id", unitId)
-    .eq("type", RESIDENT_TYPES.RESPONSIBLE)
-    .not("profile_id", "is", null)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  const load = (withFlag: boolean) =>
+    supabase
+      .from("residents")
+      .select(withFlag ? "profile_id, type, is_responsible" : "profile_id, type")
+      .eq("unit_id", unitId)
+      .not("profile_id", "is", null)
+      .order("created_at", { ascending: true });
 
-  if (error) {
-    return serviceError(mapSupabaseError(error));
+  let listed = await load(true);
+  if (listed.error && (listed.error.message ?? "").toLowerCase().includes("is_responsible")) {
+    listed = await load(false);
   }
 
-  if (!data?.profile_id) {
+  if (listed.error) {
+    return serviceError(mapSupabaseError(listed.error));
+  }
+
+  const rows = (listed.data ?? []) as unknown as Array<{
+    profile_id: string | null;
+    type: string;
+    is_responsible?: boolean | null;
+  }>;
+  const chosen =
+    rows.find((row) => row.is_responsible && row.profile_id) ??
+    rows.find((row) => row.type === RESIDENT_TYPES.RESPONSIBLE && row.profile_id);
+
+  if (!chosen?.profile_id) {
     return serviceError(
-      "Esta unidade não possui morador responsável cadastrado. Defina-o ao aprovar o cadastro.",
+      "Esta unidade não possui responsável cadastrado. Marque Responsável no cadastro da pessoa.",
     );
   }
 
-  return serviceOk(data.profile_id);
+  return serviceOk(chosen.profile_id);
 }
 
 export async function isProfileUnitResponsible(input: {
@@ -338,19 +379,32 @@ export async function isProfileUnitResponsible(input: {
 }): Promise<boolean> {
   const supabase = await createClient();
 
-  const { data, error } = await supabase
+  const withFlag = await supabase
     .from("residents")
-    .select("id, units!inner(towers!inner(condominium_id))")
+    .select("id, type, is_responsible, units!inner(towers!inner(condominium_id))")
     .eq("profile_id", input.profileId)
-    .eq("type", RESIDENT_TYPES.RESPONSIBLE)
     .eq("units.towers.condominium_id", input.condominiumId)
-    .limit(1);
+    .limit(10);
 
-  if (error) {
+  if (withFlag.error && (withFlag.error.message ?? "").toLowerCase().includes("is_responsible")) {
+    const legacy = await supabase
+      .from("residents")
+      .select("id, units!inner(towers!inner(condominium_id))")
+      .eq("profile_id", input.profileId)
+      .eq("type", RESIDENT_TYPES.RESPONSIBLE)
+      .eq("units.towers.condominium_id", input.condominiumId)
+      .limit(1);
+
+    return !legacy.error && (legacy.data?.length ?? 0) > 0;
+  }
+
+  if (withFlag.error) {
     return false;
   }
 
-  return (data?.length ?? 0) > 0;
+  return (withFlag.data ?? []).some(
+    (row) => row.is_responsible === true || row.type === RESIDENT_TYPES.RESPONSIBLE,
+  );
 }
 
 export async function listUnitNotificationsForContext(input: {
@@ -741,6 +795,35 @@ export async function clearUnitResponsibleExcept(input: {
   profileId: string;
 }): Promise<ServiceResult<true>> {
   const supabase = await createClient();
+
+  const flagClear = await supabase
+    .from("residents")
+    .update({ is_responsible: false })
+    .eq("unit_id", input.unitId)
+    .neq("profile_id", input.profileId);
+
+  const missingFlag =
+    Boolean(flagClear.error) &&
+    (flagClear.error?.message ?? "").toLowerCase().includes("is_responsible");
+
+  if (flagClear.error && !missingFlag) {
+    return serviceError(mapSupabaseError(flagClear.error));
+  }
+
+  if (!missingFlag) {
+    const demote = await supabase
+      .from("residents")
+      .update({ type: RESIDENT_TYPES.DEPENDENT })
+      .eq("unit_id", input.unitId)
+      .eq("type", RESIDENT_TYPES.RESPONSIBLE)
+      .neq("profile_id", input.profileId);
+
+    if (demote.error) {
+      return serviceError(mapSupabaseError(demote.error));
+    }
+
+    return serviceOk(true);
+  }
 
   const { error } = await supabase
     .from("residents")

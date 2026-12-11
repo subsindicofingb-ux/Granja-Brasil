@@ -23,6 +23,7 @@ import {
 import { isUnitOccupantType, occupancyRoleChanges } from "@/lib/occupancy/occupant";
 import { closeOccupantHistory, type OccupancyChoice } from "@/lib/services/occupancy";
 import {
+  deriveResidentType,
   isResidentRelationship,
   parseResidentConditions,
   type ResidentClassification,
@@ -118,15 +119,40 @@ function parseResidentForm(formData: FormData):
     }
   | { success: false; error: string } {
   const relationshipRaw = String(formData.get("relationship") ?? "").trim();
+  const usesRoles = formData.get("uses_role_flags") === "1";
+  const roles = {
+    owner: formData.get("role_owner") === "1",
+    tenant: formData.get("role_tenant") === "1",
+    resident: formData.get("role_resident") === "1",
+    responsible: formData.get("role_responsible") === "1",
+    employee: formData.get("role_employee") === "1",
+  };
+
+  if (usesRoles && roles.owner && roles.tenant) {
+    return { success: false, error: "A pessoa não pode ser proprietária e inquilina ao mesmo tempo." };
+  }
+
+  if (
+    usesRoles &&
+    !roles.owner &&
+    !roles.tenant &&
+    !roles.resident &&
+    !roles.responsible &&
+    !roles.employee
+  ) {
+    return { success: false, error: "Marque ao menos uma classificação." };
+  }
+
   const parsed = residentFormSchema.safeParse({
     unit_id: formData.get("unit_id"),
     full_name: formData.get("full_name"),
     email: formData.get("email") ?? "",
     phone: formData.get("phone") ?? "",
-    type: formData.get("type"),
+    type: usesRoles ? deriveResidentType(roles) : formData.get("type"),
     birth_date: formData.get("birth_date") ?? "",
     relationship: relationshipRaw,
-    lives_in_unit: formData.get("lives_in_unit") === "1",
+    lives_in_unit: usesRoles ? roles.resident : true,
+    is_responsible: usesRoles ? roles.responsible : false,
     conditions: formData.getAll("conditions"),
   });
 
@@ -146,6 +172,7 @@ function parseResidentForm(formData: FormData):
       birthDate: parsed.data.birth_date,
       relationship,
       livesInUnit: parsed.data.lives_in_unit,
+      isResponsible: parsed.data.is_responsible,
       conditions: parseResidentConditions(parsed.data.conditions),
     },
   };

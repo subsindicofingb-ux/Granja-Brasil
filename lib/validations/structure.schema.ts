@@ -158,6 +158,7 @@ export const residentFormSchema = z.object({
       "Parentesco inválido.",
     ),
   lives_in_unit: z.boolean(),
+  is_responsible: z.boolean(),
   conditions: z.array(residentConditionSchema).default([]),
 });
 

@@ -5,15 +5,25 @@ import { cn } from "@/lib/utils";
 export function ResidentConditionBadges({
   relationship,
   livesInUnit,
+  isResponsible,
+  type,
   conditions,
   className,
 }: {
   relationship?: string | null;
   livesInUnit?: boolean | null;
+  isResponsible?: boolean | null;
+  type?: string | null;
   conditions?: readonly string[] | null;
   className?: string;
 }) {
-  const labels = conditionBadgeLabels({ relationship, livesInUnit, conditions });
+  const labels = conditionBadgeLabels({
+    relationship,
+    livesInUnit,
+    isResponsible,
+    type,
+    conditions,
+  });
 
   if (labels.length === 0) {
     return null;

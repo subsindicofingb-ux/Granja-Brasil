@@ -116,6 +116,8 @@ function PersonTile({
             className="mt-2"
             relationship={person.relationship}
             livesInUnit={person.lives_in_unit}
+            isResponsible={person.is_responsible}
+            type={person.type}
             conditions={person.conditions}
           />
           <PersonLines email={person.email} phone={person.phone} />
@@ -393,7 +395,10 @@ export async function UnitLinkedContents({
             )}
           </CardHeader>
           <CardContent>
-            {tenants.length > 0 && !commercial ? (
+            {tenants.length > 0 &&
+            !commercial &&
+            owners.length > 0 &&
+            owners.every((owner) => owner.lives_in_unit === false) ? (
               <p className="text-sm text-muted-foreground">
                 O proprietário não mora nesta unidade.
               </p>

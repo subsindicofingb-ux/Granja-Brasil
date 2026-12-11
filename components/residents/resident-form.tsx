@@ -10,7 +10,10 @@ import {
   RESIDENT_CONDITION_LABELS,
   RESIDENT_RELATIONSHIPS,
   RESIDENT_RELATIONSHIP_LABELS,
+  deriveResidentType,
+  rolesFromResident,
   toDateInputValue,
+  type ResidentRoleFlags,
 } from "@/lib/residents/classification";
 import {
   COMMERCIAL_RESIDENT_TYPE_OPTIONS,
@@ -47,6 +50,7 @@ interface ResidentFormProps {
     birthDate?: string | null;
     relationship?: string | null;
     livesInUnit?: boolean | null;
+    isResponsible?: boolean | null;
     conditions?: string[] | null;
   };
 }
@@ -66,12 +70,20 @@ export function ResidentForm({
   const [state, formAction, pending] = useActionState(action, {});
   const [selectedUnitId, setSelectedUnitId] = useState(defaultValues?.unitId ?? "");
   const [selectedType, setSelectedType] = useState(defaultValues?.type ?? "owner");
+  const [roles, setRoles] = useState<ResidentRoleFlags>(() =>
+    rolesFromResident({
+      type: defaultValues?.type,
+      livesInUnit: defaultValues?.livesInUnit,
+      isResponsible: defaultValues?.isResponsible,
+    }),
+  );
+  const roleType = deriveResidentType(roles);
   const [occupancyChoice, setOccupancyChoice] = useState<"archive" | "purge" | "">("");
   const occupancyEnding =
     mode === "edit" &&
     occupancyRoleChanges({
       currentType: defaultValues?.type ?? "",
-      nextType: selectedType,
+      nextType: commercial ? selectedType : roleType,
       currentUnitId: defaultValues?.unitId ?? "",
       nextUnitId: selectedUnitId,
     });
@@ -102,6 +114,36 @@ export function ResidentForm({
       left.display_name.localeCompare(right.display_name, "pt-BR"),
     );
   }, [accessDevices, accessDevicesByCondominiumId]);
+
+  function toggleRole(key: keyof ResidentRoleFlags) {
+    setRoles((current) => {
+      const next = { ...current, [key]: !current[key] };
+
+      if (key === "employee" && next.employee) {
+        return {
+          owner: false,
+          tenant: false,
+          resident: false,
+          responsible: false,
+          employee: true,
+        };
+      }
+
+      if (key !== "employee" && next[key]) {
+        next.employee = false;
+      }
+
+      if (key === "owner" && next.owner) {
+        next.tenant = false;
+      }
+
+      if (key === "tenant" && next.tenant) {
+        next.owner = false;
+      }
+
+      return next;
+    });
+  }
 
   if (units.length === 0) {
     return (
@@ -160,29 +202,61 @@ export function ResidentForm({
         </select>
       </div>
 
-      <div className="space-y-2">
-        <Label htmlFor="type">Tipo</Label>
-        <select
-          id="type"
-          name="type"
-          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-          value={selectedType}
-          onChange={(event) => setSelectedType(event.target.value as ResidentType)}
-          required
-        >
-          {typeOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
+      {commercial ? (
+        <div className="space-y-2">
+          <Label htmlFor="type">Tipo</Label>
+          <select
+            id="type"
+            name="type"
+            className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+            value={selectedType}
+            onChange={(event) => setSelectedType(event.target.value as ResidentType)}
+            required
+          >
+            {typeOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <fieldset className="space-y-3 rounded-lg border p-4">
+          <legend className="px-1 text-sm font-medium">Classificação</legend>
+          <p className="text-xs text-muted-foreground">
+            Pode marcar mais de uma. O proprietário pode morar e ser o responsável, pode morar sem
+            ser o responsável, ou ser só o proprietário.
+          </p>
+          <input type="hidden" name="uses_role_flags" value="1" />
+          {(
+            [
+              ["owner", "Proprietário"],
+              ["tenant", "Inquilino"],
+              ["resident", "Morador"],
+              ["responsible", "Responsável"],
+              ["employee", "Funcionário"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name={`role_${key}`}
+                value="1"
+                checked={roles[key]}
+                onChange={() => toggleRole(key)}
+                className="rounded border"
+              />
+              {label}
+            </label>
           ))}
-        </select>
-      </div>
+        </fieldset>
+      )}
 
-      <fieldset className="space-y-3 rounded-lg border p-4">
-        <legend className="px-1 text-sm font-medium">Condição</legend>
+      <details className="rounded-lg border p-4">
+        <summary className="cursor-pointer text-sm font-medium">Parentesco, idade e PCD (opcional)</summary>
+        <div className="mt-3 space-y-3">
         <p className="text-xs text-muted-foreground">
-          Criança, idoso, PCD e parentesco podem mudar. Atualize este cadastro quando a situação
-          da pessoa mudar.
+          Use quando a idade ou a condição da pessoa mudar.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -213,17 +287,6 @@ export function ResidentForm({
           </div>
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            name="lives_in_unit"
-            value="1"
-            defaultChecked={defaultValues?.livesInUnit !== false}
-            className="rounded border"
-          />
-          Mora na unidade
-        </label>
-
         <div className="grid gap-2 sm:grid-cols-2">
           {RESIDENT_CONDITIONS.map((condition) => (
             <label key={condition} className="flex items-center gap-2 text-sm">
@@ -238,7 +301,8 @@ export function ResidentForm({
             </label>
           ))}
         </div>
-      </fieldset>
+        </div>
+      </details>
 
       <div className="space-y-2">
         <Label htmlFor="email">E-mail (opcional)</Label>

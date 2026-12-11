@@ -293,6 +293,7 @@ export interface Database {
           birth_date: string | null;
           relationship: string | null;
           lives_in_unit: boolean;
+          is_responsible: boolean;
           conditions: string[];
           created_at: string;
           updated_at: string;
@@ -310,6 +311,7 @@ export interface Database {
           birth_date?: string | null;
           relationship?: string | null;
           lives_in_unit?: boolean;
+          is_responsible?: boolean;
           conditions?: string[];
           created_at?: string;
           updated_at?: string;
@@ -327,6 +329,7 @@ export interface Database {
           birth_date?: string | null;
           relationship?: string | null;
           lives_in_unit?: boolean;
+          is_responsible?: boolean;
           conditions?: string[];
           created_at?: string;
           updated_at?: string;

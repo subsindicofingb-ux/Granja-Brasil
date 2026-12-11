@@ -557,19 +557,28 @@ export async function fulfillRegistrationRequest(input: {
     }
   }
 
-  const resolvedResidentType = input.markAsUnitResponsible
-    ? RESIDENT_TYPES.RESPONSIBLE
-    : (input.residentType ?? request.resident_type);
-
   let residentId: string | null = null;
+  let resolvedResidentType = input.residentType ?? request.resident_type;
 
   if (needsUnit && resolvedUnitId) {
     const { data: existingResident } = await admin
       .from("residents")
-      .select("id")
+      .select("id, type")
       .eq("profile_id", request.profile_id)
       .eq("unit_id", resolvedUnitId)
       .maybeSingle();
+
+    const occupantType =
+      existingResident?.type === RESIDENT_TYPES.OWNER || existingResident?.type === RESIDENT_TYPES.TENANT
+        ? existingResident.type
+        : resolvedResidentType;
+
+    resolvedResidentType =
+      input.markAsUnitResponsible &&
+      occupantType !== RESIDENT_TYPES.OWNER &&
+      occupantType !== RESIDENT_TYPES.TENANT
+        ? RESIDENT_TYPES.RESPONSIBLE
+        : occupantType;
 
     const uniqueCheck = await assertUniqueRegistrationContactInUnit({
       unitId: resolvedUnitId,
@@ -604,12 +613,24 @@ export async function fulfillRegistrationRequest(input: {
       photo_url: request.photo_url,
       type: resolvedResidentType,
     };
+    const flaggedPayload = input.markAsUnitResponsible
+      ? { ...residentPayload, is_responsible: true }
+      : residentPayload;
+    const missingResponsibleColumn = (message?: string) =>
+      (message ?? "").toLowerCase().includes("is_responsible");
 
     if (existingResident?.id) {
-      const { error: updateResidentError } = await admin
+      let { error: updateResidentError } = await admin
         .from("residents")
-        .update(residentPayload)
+        .update(flaggedPayload)
         .eq("id", existingResident.id);
+
+      if (updateResidentError && missingResponsibleColumn(updateResidentError.message)) {
+        ({ error: updateResidentError } = await admin
+          .from("residents")
+          .update(residentPayload)
+          .eq("id", existingResident.id));
+      }
 
       if (updateResidentError) {
         const uniqueMessage = mapResidentContactUniqueError(updateResidentError.message);
@@ -618,18 +639,18 @@ export async function fulfillRegistrationRequest(input: {
 
       residentId = existingResident.id;
     } else {
-      const { data: createdResident, error: residentError } = await admin
-        .from("residents")
-        .insert(residentPayload)
-        .select("id")
-        .single();
+      let created = await admin.from("residents").insert(flaggedPayload).select("id").single();
 
-      if (residentError) {
-        const uniqueMessage = mapResidentContactUniqueError(residentError.message);
-        return serviceError(uniqueMessage ?? mapSupabaseError(residentError));
+      if (created.error && missingResponsibleColumn(created.error.message)) {
+        created = await admin.from("residents").insert(residentPayload).select("id").single();
       }
 
-      residentId = createdResident.id;
+      if (created.error) {
+        const uniqueMessage = mapResidentContactUniqueError(created.error.message);
+        return serviceError(uniqueMessage ?? mapSupabaseError(created.error));
+      }
+
+      residentId = created.data.id;
     }
 
     let accessDeviceIds = input.accessDeviceIds;
