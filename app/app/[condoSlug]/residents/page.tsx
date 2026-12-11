@@ -13,6 +13,7 @@ import { listTowersByCondominium } from "@/lib/services/towers";
 import { listUnitsByCondominium } from "@/lib/services/units";
 import { listResidentsByCondominium, type ResidentWithUnit } from "@/lib/services/residents";
 import { RESIDENT_TYPES } from "@/lib/constants";
+import { ResidentConditionBadges } from "@/components/residents/resident-condition-badges";
 import { getResidentTypeLabel, formatUnitOptionLabel } from "@/lib/residents/labels";
 import { isValidUuid } from "@/lib/utils";
 import { ErrorAlert } from "@/components/shared/feedback";
@@ -112,9 +113,16 @@ function ResidentsByType({
                 {!limitedConsult && (
                   <>
                     <MobileRecordRow label="Tipo">
-                      <Badge className="border bg-background">
-                        {getResidentTypeLabel(resident.type, { commercial })}
-                      </Badge>
+                      <span className="inline-flex flex-wrap justify-end gap-1">
+                        <Badge className="border bg-background">
+                          {getResidentTypeLabel(resident.type, { commercial })}
+                        </Badge>
+                        <ResidentConditionBadges
+                          relationship={resident.relationship}
+                          livesInUnit={resident.lives_in_unit}
+                          conditions={resident.conditions}
+                        />
+                      </span>
                     </MobileRecordRow>
                     <MobileRecordRow label="Telefone">
                       <ResidentContact phone={resident.phone} email={resident.email} />
@@ -154,9 +162,16 @@ function ResidentsByType({
                         {!limitedConsult && (
                           <>
                             <td className="px-4 py-3">
-                              <Badge className="border bg-background">
-                                {getResidentTypeLabel(resident.type, { commercial })}
-                              </Badge>
+                              <span className="inline-flex flex-wrap gap-1">
+                                <Badge className="border bg-background">
+                                  {getResidentTypeLabel(resident.type, { commercial })}
+                                </Badge>
+                                <ResidentConditionBadges
+                                  relationship={resident.relationship}
+                                  livesInUnit={resident.lives_in_unit}
+                                  conditions={resident.conditions}
+                                />
+                              </span>
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">
                               <ResidentContact phone={resident.phone} email={resident.email} />

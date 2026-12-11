@@ -17,7 +17,13 @@ import {
   loadActiveAccessDevicesByCondominiumIds,
   listResidentAccessGrants,
 } from "@/lib/services/resident-access-grants";
+import {
+  RESIDENT_RELATIONSHIP_LABELS,
+  isResidentRelationship,
+  toDateInputValue,
+} from "@/lib/residents/classification";
 import { getResidentTypeLabel, formatUnitOptionLabel } from "@/lib/residents/labels";
+import { ResidentConditionBadges } from "@/components/residents/resident-condition-badges";
 import { ErrorAlert } from "@/components/shared/feedback";
 import { PageHeader } from "@/components/shared/page-shell";
 import { ResidentForm } from "@/components/residents/resident-form";
@@ -262,6 +268,10 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                   phone: resident.phone,
                   photoUrl: resident.photo_url,
                   type: resident.type,
+                  birthDate: resident.birth_date,
+                  relationship: resident.relationship,
+                  livesInUnit: resident.lives_in_unit,
+                  conditions: resident.conditions,
                 }}
               />
               {canDelete && isUnitOccupantType(resident.type) && (
@@ -309,11 +319,38 @@ export default async function ResidentDetailPage({ params }: ResidentDetailPageP
                   {formatUnitOptionLabel(resident.unit, condominiumNamesById)}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">Tipo</span>
-                <Badge className="border bg-background">
-                  {getResidentTypeLabel(resident.type)}
-                </Badge>
+                <span className="inline-flex flex-wrap justify-end gap-1">
+                  <Badge className="border bg-background">
+                    {getResidentTypeLabel(resident.type)}
+                  </Badge>
+                  <ResidentConditionBadges
+                    relationship={resident.relationship}
+                    livesInUnit={resident.lives_in_unit}
+                    conditions={resident.conditions}
+                  />
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Nascimento</span>
+                <span className="font-medium">
+                  {resident.birth_date
+                    ? new Date(`${toDateInputValue(resident.birth_date)}T12:00:00`).toLocaleDateString("pt-BR")
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Parentesco</span>
+                <span className="font-medium">
+                  {resident.relationship && isResidentRelationship(resident.relationship)
+                    ? RESIDENT_RELATIONSHIP_LABELS[resident.relationship]
+                    : "—"}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-muted-foreground">Mora na unidade</span>
+                <span className="font-medium">{resident.lives_in_unit === false ? "Não" : "Sim"}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">E-mail</span>

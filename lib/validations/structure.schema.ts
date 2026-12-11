@@ -111,6 +111,25 @@ const optionalPhone = z
   })
   .refine((value) => value === null || value.length <= 30, "Telefone muito longo.");
 
+const residentRelationshipSchema = z.enum([
+  "spouse",
+  "child",
+  "parent",
+  "sibling",
+  "grandchild",
+  "other",
+]);
+
+const residentConditionSchema = z.enum([
+  "child",
+  "elderly",
+  "wheelchair",
+  "visual",
+  "hearing",
+  "intellectual",
+  "other",
+]);
+
 export const residentFormSchema = z.object({
   unit_id: z.string().uuid("Selecione uma unidade válida."),
   full_name: z
@@ -123,6 +142,23 @@ export const residentFormSchema = z.object({
   type: z.enum(["owner", "tenant", "dependent", "responsible", "employee"], {
     errorMap: () => ({ message: "Selecione o tipo de cadastro." }),
   }),
+  birth_date: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : null))
+    .refine((value) => value === null || /^\d{4}-\d{2}-\d{2}$/.test(value), "Data de nascimento inválida."),
+  relationship: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : null))
+    .refine(
+      (value) => value === null || residentRelationshipSchema.safeParse(value).success,
+      "Parentesco inválido.",
+    ),
+  lives_in_unit: z.boolean(),
+  conditions: z.array(residentConditionSchema).default([]),
 });
 
 export type ResidentFormValues = z.infer<typeof residentFormSchema>;

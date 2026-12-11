@@ -6,6 +6,13 @@ import Link from "next/link";
 import { createResidentAction, updateResidentAction } from "@/lib/actions/residents";
 import { occupancyRoleChanges } from "@/lib/occupancy/occupant";
 import {
+  RESIDENT_CONDITIONS,
+  RESIDENT_CONDITION_LABELS,
+  RESIDENT_RELATIONSHIPS,
+  RESIDENT_RELATIONSHIP_LABELS,
+  toDateInputValue,
+} from "@/lib/residents/classification";
+import {
   COMMERCIAL_RESIDENT_TYPE_OPTIONS,
   RESIDENT_TYPE_OPTIONS,
   formatUnitOptionLabel,
@@ -37,6 +44,10 @@ interface ResidentFormProps {
     phone?: string | null;
     photoUrl?: string | null;
     type?: ResidentType;
+    birthDate?: string | null;
+    relationship?: string | null;
+    livesInUnit?: boolean | null;
+    conditions?: string[] | null;
   };
 }
 
@@ -166,6 +177,68 @@ export function ResidentForm({
           ))}
         </select>
       </div>
+
+      <fieldset className="space-y-3 rounded-lg border p-4">
+        <legend className="px-1 text-sm font-medium">Condição</legend>
+        <p className="text-xs text-muted-foreground">
+          Criança, idoso, PCD e parentesco podem mudar. Atualize este cadastro quando a situação
+          da pessoa mudar.
+        </p>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-2">
+            <Label htmlFor="birth_date">Data de nascimento</Label>
+            <Input
+              id="birth_date"
+              name="birth_date"
+              type="date"
+              defaultValue={toDateInputValue(defaultValues?.birthDate)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="relationship">Parentesco</Label>
+            <select
+              id="relationship"
+              name="relationship"
+              defaultValue={defaultValues?.relationship ?? ""}
+              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+            >
+              <option value="">Não informado</option>
+              {RESIDENT_RELATIONSHIPS.map((relationship) => (
+                <option key={relationship} value={relationship}>
+                  {RESIDENT_RELATIONSHIP_LABELS[relationship]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="lives_in_unit"
+            value="1"
+            defaultChecked={defaultValues?.livesInUnit !== false}
+            className="rounded border"
+          />
+          Mora na unidade
+        </label>
+
+        <div className="grid gap-2 sm:grid-cols-2">
+          {RESIDENT_CONDITIONS.map((condition) => (
+            <label key={condition} className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="conditions"
+                value={condition}
+                defaultChecked={defaultValues?.conditions?.includes(condition) ?? false}
+                className="rounded border"
+              />
+              {RESIDENT_CONDITION_LABELS[condition]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <div className="space-y-2">
         <Label htmlFor="email">E-mail (opcional)</Label>

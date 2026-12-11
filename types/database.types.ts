@@ -290,6 +290,10 @@ export interface Database {
           photo_url: string | null;
           type: ResidentType;
           occupancy_ended_at: string | null;
+          birth_date: string | null;
+          relationship: string | null;
+          lives_in_unit: boolean;
+          conditions: string[];
           created_at: string;
           updated_at: string;
         };
@@ -303,6 +307,10 @@ export interface Database {
           photo_url?: string | null;
           type?: ResidentType;
           occupancy_ended_at?: string | null;
+          birth_date?: string | null;
+          relationship?: string | null;
+          lives_in_unit?: boolean;
+          conditions?: string[];
           created_at?: string;
           updated_at?: string;
         };
@@ -316,6 +324,10 @@ export interface Database {
           photo_url?: string | null;
           type?: ResidentType;
           occupancy_ended_at?: string | null;
+          birth_date?: string | null;
+          relationship?: string | null;
+          lives_in_unit?: boolean;
+          conditions?: string[];
           created_at?: string;
           updated_at?: string;
         };

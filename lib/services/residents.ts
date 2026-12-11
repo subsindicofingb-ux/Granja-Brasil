@@ -12,6 +12,10 @@ import { removeResidentFromAccessDevicesForDelete } from "@/lib/services/access-
 import { revokeResidentMembershipIfOrphaned } from "@/lib/auth/membership-cleanup";
 import { mapSupabaseError, serviceError, type ServiceResult, serviceOk } from "@/lib/services/types";
 import { isMissingColumnError } from "@/lib/occupancy/occupant";
+import {
+  classificationWasSet,
+  type ResidentClassification,
+} from "@/lib/residents/classification";
 import { resolveUnitContext } from "@/lib/services/unit-access";
 
 export type ResidentWithUnit = Resident & {
@@ -38,6 +42,10 @@ type ResidentRow = {
   photo_url: string | null;
   type: ResidentType;
   occupancy_ended_at?: string | null;
+  birth_date?: string | null;
+  relationship?: string | null;
+  lives_in_unit?: boolean | null;
+  conditions?: string[] | null;
   created_at: string;
   updated_at: string;
   units: {
@@ -64,6 +72,10 @@ function mapResidentRow(row: ResidentRow): ResidentWithUnit {
     photo_url: row.photo_url,
     type: row.type,
     occupancy_ended_at: row.occupancy_ended_at ?? null,
+    birth_date: row.birth_date ?? null,
+    relationship: row.relationship ?? null,
+    lives_in_unit: row.lives_in_unit ?? true,
+    conditions: row.conditions ?? [],
     created_at: row.created_at,
     updated_at: row.updated_at,
     unit: {
@@ -76,7 +88,7 @@ function mapResidentRow(row: ResidentRow): ResidentWithUnit {
   };
 }
 
-const RESIDENT_SELECT = `
+const RESIDENT_SELECT_BASE = `
   id,
   unit_id,
   profile_id,
@@ -100,6 +112,46 @@ const RESIDENT_SELECT = `
   )
 `;
 
+const RESIDENT_SELECT = `
+  id,
+  unit_id,
+  profile_id,
+  full_name,
+  email,
+  phone,
+  photo_url,
+  type,
+  birth_date,
+  relationship,
+  lives_in_unit,
+  conditions,
+  created_at,
+  updated_at,
+  units!inner (
+    id,
+    number,
+    block,
+    tower_id,
+    towers!inner (
+      id,
+      name,
+      condominium_id
+    )
+  )
+`;
+
+function isResidentClassificationMissing(error: { message?: string } | null | undefined): boolean {
+  return (
+    isMissingColumnError(error, "birth_date") ||
+    isMissingColumnError(error, "relationship") ||
+    isMissingColumnError(error, "lives_in_unit") ||
+    isMissingColumnError(error, "conditions")
+  );
+}
+
+const CLASSIFICATION_SQL_HINT =
+  "Para gravar a condição do morador, execute o SQL 00083 no Supabase.";
+
 export async function listResidentsByCondominium(
   options?: {
     condominiumId?: string;
@@ -115,10 +167,13 @@ export async function listResidentsByCondominium(
   const supabase = options?.useAdmin ? createAdminClient() : await createClient();
   const occupancy = options?.occupancy ?? "active";
 
-  const load = (applyOccupancy: boolean) => {
-    let query = supabase.from("residents").select(RESIDENT_SELECT).order("full_name", {
-      ascending: true,
-    });
+  const load = (applyOccupancy: boolean, withClassification: boolean) => {
+    let query = supabase
+      .from("residents")
+      .select(withClassification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
+      .order("full_name", {
+        ascending: true,
+      });
 
     if (options?.condominiumId) {
       query = query.eq("units.towers.condominium_id", options.condominiumId);
@@ -146,20 +201,23 @@ export async function listResidentsByCondominium(
     return query;
   };
 
-  let result = await load(occupancy !== "all");
+  let result = await load(occupancy !== "all", true);
+  if (result.error && isResidentClassificationMissing(result.error)) {
+    result = await load(occupancy !== "all", false);
+  }
   if (result.error && isMissingColumnError(result.error, "occupancy_ended_at")) {
     if (occupancy === "ended") {
       return serviceOk([]);
     }
 
-    result = await load(false);
+    result = await load(false, false);
   }
 
   if (result.error) {
     return serviceError(mapSupabaseError(result.error));
   }
 
-  return serviceOk(((result.data as ResidentRow[] | null) ?? []).map(mapResidentRow));
+  return serviceOk(((result.data as unknown as ResidentRow[] | null) ?? []).map(mapResidentRow));
 }
 
 export async function getResidentById(
@@ -168,13 +226,25 @@ export async function getResidentById(
 ): Promise<ServiceResult<ResidentWithUnit>> {
   const supabase = options?.useAdmin ? createAdminClient() : await createClient();
 
-  let query = supabase.from("residents").select(RESIDENT_SELECT).eq("id", residentId);
+  const loadById = (withClassification: boolean) => {
+    let query = supabase
+      .from("residents")
+      .select(withClassification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
+      .eq("id", residentId);
 
-  if (options?.condominiumId) {
-    query = query.eq("units.towers.condominium_id", options.condominiumId);
+    if (options?.condominiumId) {
+      query = query.eq("units.towers.condominium_id", options.condominiumId);
+    }
+
+    return query.maybeSingle();
+  };
+
+  let byId = await loadById(true);
+  if (byId.error && isResidentClassificationMissing(byId.error)) {
+    byId = await loadById(false);
   }
 
-  const { data, error } = await query.maybeSingle();
+  const { data, error } = byId;
 
   if (error) {
     return serviceError(mapSupabaseError(error));
@@ -184,7 +254,7 @@ export async function getResidentById(
     return serviceError("Morador não encontrado neste condomínio.");
   }
 
-  return serviceOk(mapResidentRow(data as ResidentRow));
+  return serviceOk(mapResidentRow(data as unknown as ResidentRow));
 }
 
 async function assertUnitInCondominium(
@@ -199,6 +269,15 @@ async function assertUnitInCondominium(
   return serviceOk(true);
 }
 
+function classificationColumns(input: ResidentClassification) {
+  return {
+    birth_date: input.birthDate,
+    relationship: input.relationship,
+    lives_in_unit: input.livesInUnit,
+    conditions: input.conditions,
+  };
+}
+
 export async function createResident(input: {
   condominiumId?: string;
   unitId: string;
@@ -207,6 +286,7 @@ export async function createResident(input: {
   phone: string | null;
   photoUrl: string | null;
   type: ResidentType;
+  classification?: ResidentClassification;
   useAdmin?: boolean;
 }): Promise<ServiceResult<ResidentWithUnit>> {
   const unitCheck = await assertUnitInCondominium(input.unitId, input.condominiumId);
@@ -229,25 +309,42 @@ export async function createResident(input: {
 
   const supabase = input.useAdmin ? createAdminClient() : await createClient();
 
-  const { data, error } = await supabase
+  const baseRow = {
+    unit_id: input.unitId,
+    full_name: input.fullName,
+    email,
+    phone: input.phone?.trim() || null,
+    photo_url: input.photoUrl,
+    type: input.type,
+  };
+  const classification = input.classification;
+
+  let inserted = await supabase
     .from("residents")
-    .insert({
-      unit_id: input.unitId,
-      full_name: input.fullName,
-      email,
-      phone: input.phone?.trim() || null,
-      photo_url: input.photoUrl,
-      type: input.type,
-    })
-    .select(RESIDENT_SELECT)
+    .insert(classification ? { ...baseRow, ...classificationColumns(classification) } : baseRow)
+    .select(classification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
     .single();
+
+  if (inserted.error && classification && isResidentClassificationMissing(inserted.error)) {
+    if (classificationWasSet(classification)) {
+      return serviceError(CLASSIFICATION_SQL_HINT);
+    }
+
+    inserted = await supabase
+      .from("residents")
+      .insert(baseRow)
+      .select(RESIDENT_SELECT_BASE)
+      .single();
+  }
+
+  const { data, error } = inserted;
 
   if (error) {
     const uniqueMessage = mapResidentContactUniqueError(error.message);
     return serviceError(uniqueMessage ?? mapSupabaseError(error));
   }
 
-  return serviceOk(mapResidentRow(data as ResidentRow));
+  return serviceOk(mapResidentRow(data as unknown as ResidentRow));
 }
 
 export async function updateResident(input: {
@@ -259,6 +356,7 @@ export async function updateResident(input: {
   phone: string | null;
   photoUrl: string | null;
   type: ResidentType;
+  classification?: ResidentClassification;
   useAdmin?: boolean;
 }): Promise<ServiceResult<ResidentWithUnit>> {
   const unitCheck = await assertUnitInCondominium(input.unitId, input.condominiumId);
@@ -282,26 +380,44 @@ export async function updateResident(input: {
 
   const supabase = input.useAdmin ? createAdminClient() : await createClient();
 
-  const { data, error } = await supabase
+  const baseRow = {
+    unit_id: input.unitId,
+    full_name: input.fullName,
+    email,
+    phone: input.phone?.trim() || null,
+    photo_url: input.photoUrl,
+    type: input.type,
+  };
+  const classification = input.classification;
+
+  let updated = await supabase
     .from("residents")
-    .update({
-      unit_id: input.unitId,
-      full_name: input.fullName,
-      email,
-      phone: input.phone?.trim() || null,
-      photo_url: input.photoUrl,
-      type: input.type,
-    })
+    .update(classification ? { ...baseRow, ...classificationColumns(classification) } : baseRow)
     .eq("id", input.residentId)
-    .select(RESIDENT_SELECT)
+    .select(classification ? RESIDENT_SELECT : RESIDENT_SELECT_BASE)
     .single();
+
+  if (updated.error && classification && isResidentClassificationMissing(updated.error)) {
+    if (classificationWasSet(classification)) {
+      return serviceError(CLASSIFICATION_SQL_HINT);
+    }
+
+    updated = await supabase
+      .from("residents")
+      .update(baseRow)
+      .eq("id", input.residentId)
+      .select(RESIDENT_SELECT_BASE)
+      .single();
+  }
+
+  const { data, error } = updated;
 
   if (error) {
     const uniqueMessage = mapResidentContactUniqueError(error.message);
     return serviceError(uniqueMessage ?? mapSupabaseError(error));
   }
 
-  const resident = data as ResidentRow;
+  const resident = data as unknown as ResidentRow;
   if (
     input.condominiumId &&
     resident.units.towers.condominium_id !== input.condominiumId
@@ -338,7 +454,7 @@ export async function updateResidentPhoto(input: {
     return serviceError(mapSupabaseError(error));
   }
 
-  return serviceOk(mapResidentRow(data as ResidentRow));
+  return serviceOk(mapResidentRow(data as unknown as ResidentRow));
 }
 
 export async function deleteResident(input: {

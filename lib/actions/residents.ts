@@ -22,6 +22,11 @@ import {
 } from "@/lib/storage/upload-image";
 import { isUnitOccupantType, occupancyRoleChanges } from "@/lib/occupancy/occupant";
 import { closeOccupantHistory, type OccupancyChoice } from "@/lib/services/occupancy";
+import {
+  isResidentRelationship,
+  parseResidentConditions,
+  type ResidentClassification,
+} from "@/lib/residents/classification";
 import { residentFormSchema } from "@/lib/validations/structure.schema";
 
 function revalidateResidentPaths(condoSlug: string, residentId?: string) {
@@ -99,6 +104,53 @@ async function resolveResidentUnitScope(input: {
   };
 }
 
+function parseResidentForm(formData: FormData):
+  | {
+      success: true;
+      data: {
+        unit_id: string;
+        full_name: string;
+        email: string | null;
+        phone: string | null;
+        type: "owner" | "tenant" | "dependent" | "responsible" | "employee";
+      };
+      classification: ResidentClassification;
+    }
+  | { success: false; error: string } {
+  const relationshipRaw = String(formData.get("relationship") ?? "").trim();
+  const parsed = residentFormSchema.safeParse({
+    unit_id: formData.get("unit_id"),
+    full_name: formData.get("full_name"),
+    email: formData.get("email") ?? "",
+    phone: formData.get("phone") ?? "",
+    type: formData.get("type"),
+    birth_date: formData.get("birth_date") ?? "",
+    relationship: relationshipRaw,
+    lives_in_unit: formData.get("lives_in_unit") === "1",
+    conditions: formData.getAll("conditions"),
+  });
+
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+  }
+
+  const relationship =
+    parsed.data.relationship && isResidentRelationship(parsed.data.relationship)
+      ? parsed.data.relationship
+      : null;
+
+  return {
+    success: true,
+    data: parsed.data,
+    classification: {
+      birthDate: parsed.data.birth_date,
+      relationship,
+      livesInUnit: parsed.data.lives_in_unit,
+      conditions: parseResidentConditions(parsed.data.conditions),
+    },
+  };
+}
+
 export async function createResidentAction(
   _prev: AuthActionState,
   formData: FormData,
@@ -111,16 +163,10 @@ export async function createResidentAction(
     { redirectTo: `/app/${condoSlug}/residents` },
   );
 
-  const parsed = residentFormSchema.safeParse({
-    unit_id: formData.get("unit_id"),
-    full_name: formData.get("full_name"),
-    email: formData.get("email") ?? "",
-    phone: formData.get("phone") ?? "",
-    type: formData.get("type"),
-  });
+  const parsed = parseResidentForm(formData);
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+    return { error: parsed.error };
   }
 
   const unitScope = await resolveResidentUnitScope({
@@ -151,6 +197,7 @@ export async function createResidentAction(
     phone: parsed.data.phone,
     photoUrl: uploadResult.data,
     type: parsed.data.type,
+    classification: parsed.classification,
   });
 
   if (!result.ok) {
@@ -186,16 +233,10 @@ export async function updateResidentAction(
     { redirectTo: `/app/${condoSlug}/residents/${residentId}` },
   );
 
-  const parsed = residentFormSchema.safeParse({
-    unit_id: formData.get("unit_id"),
-    full_name: formData.get("full_name"),
-    email: formData.get("email") ?? "",
-    phone: formData.get("phone") ?? "",
-    type: formData.get("type"),
-  });
+  const parsed = parseResidentForm(formData);
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Dados inválidos." };
+    return { error: parsed.error };
   }
 
   const unitScope = await resolveResidentUnitScope({
@@ -266,6 +307,7 @@ export async function updateResidentAction(
       formDataHasRemovePhoto(formData),
     ),
     type: parsed.data.type,
+    classification: parsed.classification,
   });
 
   if (!result.ok) {

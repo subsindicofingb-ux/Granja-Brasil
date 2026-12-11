@@ -6,6 +6,7 @@ import { RESIDENT_TYPES, ROLES } from "@/lib/constants";
 import type { Role } from "@/lib/constants";
 import type { RolePermissions } from "@/lib/auth/roles";
 import { isUnitOccupantType } from "@/lib/occupancy/occupant";
+import { ResidentConditionBadges } from "@/components/residents/resident-condition-badges";
 import { getResidentTypeLabel } from "@/lib/residents/labels";
 import { AssignResidentRoleButton } from "@/components/units/assign-resident-role-button";
 import { EndOccupancyForm } from "@/components/units/end-occupancy-form";
@@ -111,6 +112,12 @@ function PersonTile({
             <p className="font-semibold leading-tight">{person.full_name}</p>
             <Badge className="shrink-0 border bg-background">{badge}</Badge>
           </div>
+          <ResidentConditionBadges
+            className="mt-2"
+            relationship={person.relationship}
+            livesInUnit={person.lives_in_unit}
+            conditions={person.conditions}
+          />
           <PersonLines email={person.email} phone={person.phone} />
         </div>
       </div>
