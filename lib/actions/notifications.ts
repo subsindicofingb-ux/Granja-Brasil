@@ -99,6 +99,7 @@ export async function createUnitNotificationAction(
     sourceCondominiumId: access.condominium.id,
     targetCondominiumId,
     targetUnitId: parsed.data.target_unit_id,
+    targetResidentId: parsed.data.target_resident_id,
     createdBy: access.profile.id,
     title: parsed.data.title,
     body: parsed.data.body,

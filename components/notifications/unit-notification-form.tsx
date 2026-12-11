@@ -12,6 +12,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+export type NotificationRecipientOption = {
+  id: string;
+  unitId: string;
+  fullName: string;
+  roleLabel: string;
+  delivery: "app" | "email" | "none";
+};
+
+const DELIVERY_LABEL = {
+  app: "aplicativo",
+  email: "e-mail do cadastro",
+  none: "sem contato",
+} as const;
+
 function unitOptionLabel(unit: UnitWithTower): string {
   if (isHouseTower(unit.tower.name)) {
     return `Casa ${unit.number}`;
@@ -25,6 +39,7 @@ interface UnitNotificationFormProps {
   condominiums: Array<{ id: string; name: string; slug: string }>;
   units: UnitWithTower[];
   condominiumNamesById: Record<string, string>;
+  recipients: NotificationRecipientOption[];
 }
 
 export function UnitNotificationForm({
@@ -32,9 +47,13 @@ export function UnitNotificationForm({
   condominiums,
   units,
   condominiumNamesById,
+  recipients,
 }: UnitNotificationFormProps) {
   const [state, formAction, pending] = useActionState(createUnitNotificationAction, {});
   const [selectedCondominiumId, setSelectedCondominiumId] = useState("");
+  const [selectedUnitId, setSelectedUnitId] = useState("");
+  const [selectedRecipientId, setSelectedRecipientId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
 
   const filteredUnits = useMemo(() => {
     if (!selectedCondominiumId) {
@@ -72,6 +91,12 @@ export function UnitNotificationForm({
   }, [condominiumNamesById, filteredUnits]);
 
   const showTowerGroups = unitGroups.length > 1;
+  const unitRecipients = useMemo(
+    () => recipients.filter((recipient) => recipient.unitId === selectedUnitId),
+    [recipients, selectedUnitId],
+  );
+  const selectedRecipient = unitRecipients.find((recipient) => recipient.id === selectedRecipientId) ?? null;
+  const canSend = Boolean(selectedRecipient && selectedRecipient.delivery !== "none" && confirmed);
 
   return (
     <form action={formAction} className="space-y-4" encType="multipart/form-data">
@@ -79,9 +104,9 @@ export function UnitNotificationForm({
 
       <FormAlert error={state.error} success={state.success} />
 
-      <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-3 py-2 text-sm text-sky-950">
-        A notificação vai para o responsável da unidade. Se ele ainda não entra no aplicativo,
-        a mensagem segue para o e-mail do cadastro. Anexe um comprovante quando necessário.
+      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+        Correspondência sigilosa. Escolha uma pessoa do cadastro da unidade e confirme antes de
+        enviar. A mensagem não é disparada para os demais.
       </div>
 
       {condominiums.length > 1 && (
@@ -90,7 +115,12 @@ export function UnitNotificationForm({
           <select
             id="tower_filter"
             value={selectedCondominiumId}
-            onChange={(event) => setSelectedCondominiumId(event.target.value)}
+            onChange={(event) => {
+              setSelectedCondominiumId(event.target.value);
+              setSelectedUnitId("");
+              setSelectedRecipientId("");
+              setConfirmed(false);
+            }}
             className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           >
             <option value="">Todas as torres</option>
@@ -108,6 +138,12 @@ export function UnitNotificationForm({
         <select
           id="target_unit_id"
           name="target_unit_id"
+          value={selectedUnitId}
+          onChange={(event) => {
+            setSelectedUnitId(event.target.value);
+            setSelectedRecipientId("");
+            setConfirmed(false);
+          }}
           className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           required
         >
@@ -129,6 +165,62 @@ export function UnitNotificationForm({
               ))}
         </select>
       </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="target_resident_id">Destinatário</Label>
+        <select
+          id="target_resident_id"
+          name="target_resident_id"
+          value={selectedRecipientId}
+          onChange={(event) => {
+            setSelectedRecipientId(event.target.value);
+            setConfirmed(false);
+          }}
+          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
+          required
+          disabled={!selectedUnitId}
+        >
+          <option value="">
+            {selectedUnitId ? "Selecione a pessoa" : "Escolha a unidade primeiro"}
+          </option>
+          {unitRecipients.map((recipient) => (
+            <option key={recipient.id} value={recipient.id} disabled={recipient.delivery === "none"}>
+              {recipient.fullName} — {recipient.roleLabel} · {DELIVERY_LABEL[recipient.delivery]}
+            </option>
+          ))}
+        </select>
+        {selectedUnitId && unitRecipients.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Nenhuma pessoa cadastrada nesta unidade.</p>
+        ) : null}
+        {selectedRecipient?.delivery === "email" ? (
+          <p className="text-xs text-muted-foreground">
+            Esta pessoa ainda não entra no aplicativo. A mensagem segue só para o e-mail do cadastro dela.
+          </p>
+        ) : null}
+        {selectedRecipient?.delivery === "app" ? (
+          <p className="text-xs text-muted-foreground">
+            Somente {selectedRecipient.fullName} recebe esta mensagem no aplicativo.
+          </p>
+        ) : null}
+      </div>
+
+      {selectedRecipient && selectedRecipient.delivery !== "none" ? (
+        <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+          <input
+            type="checkbox"
+            name="confirm_recipient"
+            value="1"
+            checked={confirmed}
+            onChange={(event) => setConfirmed(event.target.checked)}
+            className="mt-1 rounded border"
+            required
+          />
+          <span>
+            Confirmo o envio desta correspondência sigilosa somente para{" "}
+            <strong>{selectedRecipient.fullName}</strong> ({selectedRecipient.roleLabel}).
+          </span>
+        </label>
+      ) : null}
 
       <div className="space-y-2">
         <Label htmlFor="title">Assunto</Label>
@@ -159,8 +251,12 @@ export function UnitNotificationForm({
       </div>
 
       <div className="flex gap-2 pt-2">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Enviando..." : "Enviar notificação"}
+        <Button type="submit" disabled={pending || !canSend}>
+          {pending
+            ? "Enviando..."
+            : selectedRecipient
+              ? `Enviar somente para ${selectedRecipient.fullName}`
+              : "Enviar notificação"}
         </Button>
         <Button variant="outline" asChild>
           <Link href={`/app/${condoSlug}/notifications`}>Cancelar</Link>

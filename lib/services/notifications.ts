@@ -639,6 +639,7 @@ export async function createUnitNotification(input: {
   sourceCondominiumId: string;
   targetCondominiumId: string;
   targetUnitId: string;
+  targetResidentId: string;
   createdBy: string;
   title: string;
   body: string;
@@ -648,25 +649,45 @@ export async function createUnitNotification(input: {
 }): Promise<
   ServiceResult<UnitNotificationWithDetails> | { ok: true; emailedTo: string; recipientName: string }
 > {
-  const responsibleResult = await resolveUnitNotificationRecipient(
-    input.targetUnitId,
-    input.useAdmin,
-  );
-  if (!responsibleResult.ok) {
-    return serviceError(responsibleResult.error);
+  const { getResidentById } = await import("@/lib/services/residents");
+  const residentResult = await getResidentById(input.targetResidentId, {
+    useAdmin: input.useAdmin,
+  });
+
+  if (!residentResult.ok) {
+    return serviceError(residentResult.error ?? "Destinatário não encontrado.");
   }
 
-  if (!responsibleResult.data.profileId) {
-    if (!responsibleResult.data.email) {
+  const resident = residentResult.data;
+  if (resident.unit_id !== input.targetUnitId || resident.occupancy_ended_at) {
+    return serviceError("O destinatário escolhido não ocupa mais esta unidade.");
+  }
+
+  if (resident.unit.tower.condominium_id !== input.targetCondominiumId) {
+    return serviceError("O destinatário não pertence à unidade selecionada.");
+  }
+
+  const profileId = await resolveContactProfileId({
+    id: resident.id,
+    full_name: resident.full_name,
+    email: resident.email,
+    unit_id: resident.unit_id,
+    profile_id: resident.profile_id,
+    type: resident.type,
+  });
+  const email = normalizeContactEmail(resident.email);
+
+  if (!profileId) {
+    if (!email) {
       return serviceError(
-        `${responsibleResult.data.fullName} está cadastrado na unidade, mas o cadastro não tem e-mail nem acesso ao aplicativo. Informe o e-mail dele e envie de novo.`,
+        `${resident.full_name} não tem e-mail nem acesso ao aplicativo. Escolha outra pessoa da unidade.`,
       );
     }
 
     return {
       ok: true,
-      emailedTo: responsibleResult.data.email,
-      recipientName: responsibleResult.data.fullName,
+      emailedTo: email,
+      recipientName: resident.full_name,
     };
   }
 
@@ -678,7 +699,7 @@ export async function createUnitNotification(input: {
       source_condominium_id: input.sourceCondominiumId,
       target_condominium_id: input.targetCondominiumId,
       target_unit_id: input.targetUnitId,
-      target_profile_id: responsibleResult.data.profileId,
+      target_profile_id: profileId,
       title: input.title.trim(),
       body: input.body.trim(),
       attachment_url: input.attachmentUrl ?? null,

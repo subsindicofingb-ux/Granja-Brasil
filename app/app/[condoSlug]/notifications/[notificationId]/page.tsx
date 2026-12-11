@@ -97,7 +97,7 @@ export default async function NotificationDetailPage({
     <div className="mx-auto max-w-2xl space-y-6">
       <NotificationViewTracker />
       {enviado === "1" && (
-        <SuccessAlert message="Notificação enviada ao morador responsável da unidade." />
+        <SuccessAlert message="Notificação enviada somente para o destinatário escolhido." />
       )}
 
       <PageHeader
