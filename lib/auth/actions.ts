@@ -10,6 +10,7 @@ import { clearPendingPasswordReset, setPendingPasswordReset } from "@/lib/auth/p
 import { requireCondoAccess } from "@/lib/auth/access";
 import { resolveSafeAppRedirect } from "@/lib/auth/condo-access-guard";
 import { buildTabSessionRedirect } from "@/lib/auth/session-tab";
+import { linkExistingResidentAccess } from "@/lib/auth/link-existing-resident";
 import { cleanupOrphanResidentMemberships } from "@/lib/auth/membership-cleanup";
 import { SIGNUP_SUCCESS_PATH } from "@/lib/auth/signup-success";
 import { getSignupEmailValidationError } from "@/lib/auth/email-validation";
@@ -191,6 +192,7 @@ export async function signInAction(
 
     if (data.user) {
       await ensureProfile(data.user);
+      await linkExistingResidentAccess(supabase);
       await cleanupOrphanResidentMemberships(data.user.id);
 
       if (isFirstAppLogin) {

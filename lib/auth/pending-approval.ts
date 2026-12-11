@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { linkExistingResidentAccess } from "@/lib/auth/link-existing-resident";
 import { ROLES } from "@/lib/constants";
 import type { Database } from "@/types/database.types";
 
@@ -133,7 +134,13 @@ export async function userHasAppAccess(
     return false;
   }
 
-  if (!(await userHasAnyMembership(supabase))) {
+  const hasMembership = await userHasAnyMembership(supabase);
+  if (hasMembership && (await userHasLinkedResidentForAllResidentMemberships(supabase, profileId))) {
+    return true;
+  }
+
+  const restored = await linkExistingResidentAccess(supabase);
+  if (!restored) {
     return false;
   }
 

@@ -5,6 +5,7 @@ import { sendFirstAppLoginNotification } from "@/lib/email/registration-notifica
 import { ensureProfile } from "@/lib/auth/session";
 import { resolveSafeAppRedirect } from "@/lib/auth/condo-access-guard";
 import { buildTabSessionRedirect } from "@/lib/auth/session-tab";
+import { linkExistingResidentAccess } from "@/lib/auth/link-existing-resident";
 import { cleanupOrphanResidentMemberships } from "@/lib/auth/membership-cleanup";
 import { applyPendingPasswordResetCookie } from "@/lib/auth/password-reset";
 import { createClient } from "@/lib/supabase/server";
@@ -64,6 +65,7 @@ async function finalizeAuthRedirect(
   if (user) {
     try {
       await ensureProfile(user);
+      await linkExistingResidentAccess(supabase);
       await cleanupOrphanResidentMemberships(user.id);
     } catch {
       // Sessão já foi criada; profile pode ser garantido depois.
