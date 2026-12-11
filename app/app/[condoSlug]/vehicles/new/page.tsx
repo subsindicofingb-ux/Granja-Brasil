@@ -275,9 +275,17 @@ export default async function NewVehiclePage({ params, searchParams }: NewVehicl
     );
   }
 
+  const panelResult = await resolveDoormanOperationalPanel(condoSlug);
+  const blockPanel = panelResult.ok && panelResult.data.mode === "block" ? panelResult.data.panel : null;
   const [unitsResult, residentsResult] = await Promise.all([
-    listUnitsByCondominium(access.condominium.id),
-    listResidentsByCondominium({ condominiumId: access.condominium.id }),
+    blockPanel
+      ? Promise.resolve({ ok: true as const, data: blockPanel.units })
+      : listUnitsByCondominium(access.condominium.id),
+    blockPanel
+      ? listResidentsByCondominium({
+          condominiumIds: blockPanel.condominiums.map((condominium) => condominium.id),
+        })
+      : listResidentsByCondominium({ condominiumId: access.condominium.id }),
   ]);
 
   if (!unitsResult.ok) {
@@ -318,6 +326,7 @@ export default async function NewVehiclePage({ params, searchParams }: NewVehicl
             condoSlug={condoSlug}
             units={unitsResult.data}
             residents={residentsResult.data}
+            condominiumNamesById={blockPanel?.condominiumNamesById}
             mode="create"
             defaultValues={{
               unitId: resolvePreselectedUnitId(unitsResult.data, normalizedUnitId),

@@ -2,6 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCondoPermission } from "@/lib/auth/access";
 import { formatCondominiumDisplayName } from "@/lib/condominiums/display";
+import {
+  loadNotificationAudience,
+  notificationInAudience,
+} from "@/lib/notifications/audience";
 import { formatUnitWithTower } from "@/lib/residents/labels";
 import { handleUnitNotificationDetailView } from "@/lib/notifications/detail-view";
 import {
@@ -36,10 +40,28 @@ export default async function NotificationDetailPage({
     { redirectTo: `/app/${condoSlug}/notifications` },
   );
 
-  const [notificationResult, repliesResult] = await Promise.all([
-    getUnitNotificationById(notificationId, access.profile.id),
-    listUnitNotificationReplies(notificationId),
-  ]);
+  let notificationResult = await getUnitNotificationById(notificationId, access.profile.id);
+  let usedAdminRead = false;
+
+  if (!notificationResult.ok && access.permissions.canSendUnitNotifications) {
+    const audienceResult = await loadNotificationAudience(condoSlug, access.condominium.id);
+    if (audienceResult.ok && audienceResult.data.useAdmin) {
+      const adminResult = await getUnitNotificationById(notificationId, access.profile.id, {
+        useAdmin: true,
+      });
+      if (
+        adminResult.ok &&
+        notificationInAudience(adminResult.data, audienceResult.data.allowedCondominiumIds)
+      ) {
+        notificationResult = adminResult;
+        usedAdminRead = true;
+      }
+    }
+  }
+
+  const repliesResult = await listUnitNotificationReplies(notificationId, {
+    useAdmin: usedAdminRead,
+  });
 
   if (!notificationResult.ok) {
     if (notificationResult.error.includes("não encontrada")) {

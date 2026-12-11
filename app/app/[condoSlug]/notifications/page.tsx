@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireCondoAccess, requireCondoPermission } from "@/lib/auth/access";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
 import { ROLES } from "@/lib/constants";
+import { loadNotificationAudience } from "@/lib/notifications/audience";
 import { listUnitNotificationsForContext } from "@/lib/services/notifications";
 import { NotificationCard } from "@/components/notifications/notification-card";
 import { ErrorAlert } from "@/components/shared/feedback";
@@ -25,11 +26,20 @@ async function NotificationsContent({ condoSlug }: { condoSlug: string }) {
   const canView = access.permissions.canViewUnitNotifications;
   const isGranja = isGeneralCondominium(condoSlug);
 
+  const audienceResult = canSend
+    ? await loadNotificationAudience(condoSlug, access.condominium.id)
+    : null;
+
+  if (audienceResult && !audienceResult.ok) {
+    return <ErrorAlert message={audienceResult.error} title="Erro ao carregar notificações" />;
+  }
+
   const [sentResult, receivedResult] = await Promise.all([
-    canSend
+    canSend && audienceResult?.ok
       ? listUnitNotificationsForContext({
           profileId: access.profile.id,
-          sourceCondominiumId: access.condominium.id,
+          condominiumIds: audienceResult.data.allowedCondominiumIds,
+          useAdmin: audienceResult.data.useAdmin,
         })
       : Promise.resolve({ ok: true as const, data: [] }),
     canView
@@ -102,7 +112,10 @@ async function NotificationsContent({ condoSlug }: { condoSlug: string }) {
                 key={notification.id}
                 condoSlug={condoSlug}
                 notification={notification}
-                showSource={isGranja}
+                showSource={
+                  isGranja ||
+                  Boolean(audienceResult?.ok && audienceResult.data.condominiums.length > 1)
+                }
                 showUnreadBadge
                 showSentStatus
               />
@@ -133,7 +146,7 @@ export default async function NotificationsPage({ params }: NotificationsPagePro
         title="Notificações"
         description={
           access.permissions.canSendUnitNotifications
-            ? "Notificações formais para unidades, entregues ao morador responsável."
+            ? "Notificações formais das torres do condomínio, entregues ao morador responsável."
             : "Notificações formais recebidas pela sua unidade."
         }
         action={

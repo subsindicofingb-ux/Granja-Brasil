@@ -14,6 +14,7 @@ import { formatCondominiumDisplayName, isGeneralCondominium } from "@/lib/condom
 import { buildAnnouncementViewContext } from "@/lib/announcements/context-visibility";
 import { getDashboardData, getGeneralCondominiumOverviewMetrics } from "@/lib/services/dashboard";
 import { getGranjaChildCondominiumIds } from "@/lib/condominiums/granja-scope";
+import { loadNotificationAudience } from "@/lib/notifications/audience";
 import { countNotificationDashboardAlerts } from "@/lib/services/notifications";
 import { countVehicles, listVehiclesByCondominium } from "@/lib/services/vehicles";
 import { ROLES, VEHICLE_STATUS } from "@/lib/constants";
@@ -368,10 +369,17 @@ async function DashboardContent({ condoSlug }: { condoSlug: string }) {
 
   let notificationAlertCount = 0;
   if (access.permissions.canSendUnitNotifications || access.permissions.canViewUnitNotifications) {
+    const audienceResult = access.permissions.canSendUnitNotifications
+      ? await loadNotificationAudience(condoSlug, access.condominium.id)
+      : null;
     const alertsResult = await countNotificationDashboardAlerts(access.profile.id, {
-      sourceCondominiumId: access.permissions.canSendUnitNotifications
-        ? access.condominium.id
-        : undefined,
+      condominiumIds:
+        audienceResult?.ok === true ? audienceResult.data.allowedCondominiumIds : undefined,
+      useAdmin: audienceResult?.ok === true ? audienceResult.data.useAdmin : false,
+      sourceCondominiumId:
+        access.permissions.canSendUnitNotifications && !audienceResult?.ok
+          ? access.condominium.id
+          : undefined,
     });
     notificationAlertCount = alertsResult.ok ? (alertsResult.data ?? 0) : 0;
   }

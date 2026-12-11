@@ -6,6 +6,7 @@ import { after } from "next/server";
 import { requireCondoPermission } from "@/lib/auth/access";
 import type { AuthActionState } from "@/lib/auth/types";
 import { isGeneralCondominium } from "@/lib/condominiums/display";
+import { loadNotificationAudience } from "@/lib/notifications/audience";
 import {
   notifyUnitNotificationCreated,
   notifyUnitNotificationReply,
@@ -16,7 +17,6 @@ import {
   createUnitNotificationReply,
   getUnitNotificationById,
 } from "@/lib/services/notifications";
-import { resolveUnitContext } from "@/lib/services/unit-access";
 import { uploadCondoImage } from "@/lib/storage/upload-image";
 import {
   getNotificationAttachmentFromForm,
@@ -73,23 +73,22 @@ export async function createUnitNotificationAction(
   }
 
   const isGranjaSource = isGeneralCondominium(condoSlug);
-  const targetCondominiumId = isGranjaSource
-    ? parsed.data.target_condominium_id
-    : access.condominium.id;
-
-  if (!targetCondominiumId) {
-    return { error: "Selecione o condomínio de destino." };
+  const audienceResult = await loadNotificationAudience(condoSlug, access.condominium.id);
+  if (!audienceResult.ok) {
+    return { error: audienceResult.error };
   }
 
-  const unitContext = await resolveUnitContext(parsed.data.target_unit_id, targetCondominiumId);
-  if (!unitContext.ok) {
-    return { error: unitContext.error ?? "Unidade inválida." };
+  const unit = audienceResult.data.units.find((item) => item.id === parsed.data.target_unit_id);
+  if (!unit) {
+    return { error: "Unidade inválida para este condomínio." };
   }
 
-  const attachment = await uploadNotificationAttachment(
-    isGranjaSource ? access.condominium.id : targetCondominiumId,
-    formData,
-  );
+  const targetCondominiumId = unit.tower.condominium_id;
+  if (!audienceResult.data.allowedCondominiumIds.includes(targetCondominiumId)) {
+    return { error: "Unidade inválida para este condomínio." };
+  }
+
+  const attachment = await uploadNotificationAttachment(access.condominium.id, formData);
 
   if (!attachment.ok) {
     return { error: attachment.error };
@@ -104,6 +103,7 @@ export async function createUnitNotificationAction(
     body: parsed.data.body,
     attachmentUrl: attachment.url,
     attachmentName: attachment.name,
+    useAdmin: !isGranjaSource && targetCondominiumId !== access.condominium.id,
   });
 
   if (!result.ok) {

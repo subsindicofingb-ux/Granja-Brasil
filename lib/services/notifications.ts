@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { RESIDENT_TYPES } from "@/lib/constants";
 import type { UnitNotificationReply, UnitNotificationWithDetails } from "@/lib/notifications/types";
@@ -62,12 +63,16 @@ type NotificationRow = {
   } | null;
 };
 
-async function getAuthorMap(profileIds: string[]) {
+async function getDb(useAdmin = false) {
+  return useAdmin ? createAdminClient() : createClient();
+}
+
+async function getAuthorMap(profileIds: string[], useAdmin = false) {
   if (profileIds.length === 0) {
     return new Map<string, { id: string; full_name: string }>();
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
   const { data } = await supabase
     .from("profiles")
     .select("id, full_name")
@@ -76,12 +81,12 @@ async function getAuthorMap(profileIds: string[]) {
   return new Map((data ?? []).map((profile) => [profile.id, profile]));
 }
 
-async function getReadMap(notificationIds: string[], profileId: string) {
+async function getReadMap(notificationIds: string[], profileId: string, useAdmin = false) {
   if (notificationIds.length === 0) {
     return new Map<string, string>();
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
   const { data } = await supabase
     .from("unit_notification_reads")
     .select("notification_id, read_at")
@@ -91,12 +96,12 @@ async function getReadMap(notificationIds: string[], profileId: string) {
   return new Map((data ?? []).map((row) => [row.notification_id, row.read_at]));
 }
 
-async function getTargetResidentsMap(unitIds: string[]) {
+async function getTargetResidentsMap(unitIds: string[], useAdmin = false) {
   if (unitIds.length === 0) {
     return new Map<string, { id: string; full_name: string }>();
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
   const { data } = await supabase
     .from("residents")
     .select("id, full_name, unit_id, profile_id, type")
@@ -115,13 +120,14 @@ async function getTargetResidentsMap(unitIds: string[]) {
 
 async function getRecipientReadMap(
   rows: Pick<NotificationRow, "id" | "target_profile_id">[],
+  useAdmin = false,
 ): Promise<Map<string, string>> {
   const notificationIds = rows.map((row) => row.id);
   if (notificationIds.length === 0) {
     return new Map();
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
   const { data } = await supabase
     .from("unit_notification_reads")
     .select("notification_id, profile_id, read_at")
@@ -147,12 +153,13 @@ type ReplySummary = {
 async function getReplySummaryMap(
   notificationIds: string[],
   viewerProfileId: string,
+  useAdmin = false,
 ): Promise<Map<string, ReplySummary>> {
   if (notificationIds.length === 0) {
     return new Map();
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
   const { data } = await supabase
     .from("unit_notification_replies")
     .select("notification_id, created_by, created_at")
@@ -265,18 +272,24 @@ function mapNotificationRow(
 async function mapNotificationRows(
   rows: NotificationRow[],
   profileId: string,
+  useAdmin = false,
 ): Promise<UnitNotificationWithDetails[]> {
-  const authorMap = await getAuthorMap([...new Set(rows.map((row) => row.created_by))]);
+  const authorMap = await getAuthorMap([...new Set(rows.map((row) => row.created_by))], useAdmin);
   const readMap = await getReadMap(
     rows.map((row) => row.id),
     profileId,
+    useAdmin,
   );
-  const recipientReadMap = await getRecipientReadMap(rows);
+  const recipientReadMap = await getRecipientReadMap(rows, useAdmin);
   const replySummaryMap = await getReplySummaryMap(
     rows.map((row) => row.id),
     profileId,
+    useAdmin,
   );
-  const residentMap = await getTargetResidentsMap([...new Set(rows.map((row) => row.target_unit_id))]);
+  const residentMap = await getTargetResidentsMap(
+    [...new Set(rows.map((row) => row.target_unit_id))],
+    useAdmin,
+  );
 
   return rows.map((row) =>
     mapNotificationRow(row, {
@@ -292,8 +305,9 @@ async function mapNotificationRows(
 
 export async function getUnitResponsibleProfileId(
   unitId: string,
+  useAdmin = false,
 ): Promise<ServiceResult<string>> {
-  const supabase = await createClient();
+  const supabase = await getDb(useAdmin);
 
   const { data, error } = await supabase
     .from("residents")
@@ -343,16 +357,25 @@ export async function listUnitNotificationsForContext(input: {
   profileId: string;
   sourceCondominiumId?: string;
   targetCondominiumId?: string;
+  condominiumIds?: string[];
   recipientOnly?: boolean;
+  useAdmin?: boolean;
 }): Promise<ServiceResult<UnitNotificationWithDetails[]>> {
-  const supabase = await createClient();
+  const supabase = await getDb(input.useAdmin);
 
   let query = supabase.from("unit_notifications").select(NOTIFICATION_SELECT).order("created_at", {
     ascending: false,
   });
 
+  const condominiumIds = (input.condominiumIds ?? []).filter(Boolean);
+
   if (input.recipientOnly) {
     query = query.eq("target_profile_id", input.profileId);
+  } else if (condominiumIds.length > 0) {
+    const list = condominiumIds.join(",");
+    query = query.or(
+      `source_condominium_id.in.(${list}),target_condominium_id.in.(${list})`,
+    );
   } else if (input.sourceCondominiumId) {
     query = query.eq("source_condominium_id", input.sourceCondominiumId);
   } else if (input.targetCondominiumId) {
@@ -367,14 +390,21 @@ export async function listUnitNotificationsForContext(input: {
     return serviceError(mapSupabaseError(error));
   }
 
-  return serviceOk(await mapNotificationRows((data as NotificationRow[] | null) ?? [], input.profileId));
+  return serviceOk(
+    await mapNotificationRows(
+      (data as NotificationRow[] | null) ?? [],
+      input.profileId,
+      input.useAdmin,
+    ),
+  );
 }
 
 export async function getUnitNotificationById(
   notificationId: string,
   profileId: string,
+  options?: { useAdmin?: boolean },
 ): Promise<ServiceResult<UnitNotificationWithDetails>> {
-  const supabase = await createClient();
+  const supabase = await getDb(options?.useAdmin);
 
   const { data, error } = await supabase
     .from("unit_notifications")
@@ -390,7 +420,11 @@ export async function getUnitNotificationById(
     return serviceError("Notificação não encontrada.");
   }
 
-  const [mapped] = await mapNotificationRows([data as NotificationRow], profileId);
+  const [mapped] = await mapNotificationRows(
+    [data as NotificationRow],
+    profileId,
+    options?.useAdmin,
+  );
   return serviceOk(mapped);
 }
 
@@ -403,13 +437,17 @@ export async function createUnitNotification(input: {
   body: string;
   attachmentUrl?: string | null;
   attachmentName?: string | null;
+  useAdmin?: boolean;
 }): Promise<ServiceResult<UnitNotificationWithDetails>> {
-  const responsibleResult = await getUnitResponsibleProfileId(input.targetUnitId);
+  const responsibleResult = await getUnitResponsibleProfileId(
+    input.targetUnitId,
+    input.useAdmin,
+  );
   if (!responsibleResult.ok) {
     return serviceError(responsibleResult.error);
   }
 
-  const supabase = await createClient();
+  const supabase = await getDb(input.useAdmin);
 
   const { data, error } = await supabase
     .from("unit_notifications")
@@ -431,7 +469,11 @@ export async function createUnitNotification(input: {
     return serviceError(mapSupabaseError(error));
   }
 
-  const [mapped] = await mapNotificationRows([data as NotificationRow], input.createdBy);
+  const [mapped] = await mapNotificationRows(
+    [data as NotificationRow],
+    input.createdBy,
+    input.useAdmin,
+  );
   return serviceOk(mapped);
 }
 
@@ -543,19 +585,25 @@ export async function countUnreadUnitNotifications(profileId: string): Promise<S
 
 export async function countNotificationDashboardAlerts(
   profileId: string,
-  options?: { sourceCondominiumId?: string },
+  options?: { sourceCondominiumId?: string; condominiumIds?: string[]; useAdmin?: boolean },
 ): Promise<ServiceResult<number>> {
   const [receivedResult, sentResult] = await Promise.all([
     listUnitNotificationsForContext({
       profileId,
       recipientOnly: true,
     }),
-    options?.sourceCondominiumId
+    options?.condominiumIds?.length
       ? listUnitNotificationsForContext({
           profileId,
-          sourceCondominiumId: options.sourceCondominiumId,
+          condominiumIds: options.condominiumIds,
+          useAdmin: options.useAdmin,
         })
-      : Promise.resolve({ ok: true as const, data: [] }),
+      : options?.sourceCondominiumId
+        ? listUnitNotificationsForContext({
+            profileId,
+            sourceCondominiumId: options.sourceCondominiumId,
+          })
+        : Promise.resolve({ ok: true as const, data: [] }),
   ]);
 
   if (!receivedResult.ok) {
@@ -585,8 +633,9 @@ const REPLY_SELECT = `
 
 export async function listUnitNotificationReplies(
   notificationId: string,
+  options?: { useAdmin?: boolean },
 ): Promise<ServiceResult<UnitNotificationReply[]>> {
-  const supabase = await createClient();
+  const supabase = await getDb(options?.useAdmin);
 
   const { data, error } = await supabase
     .from("unit_notification_replies")
@@ -598,7 +647,10 @@ export async function listUnitNotificationReplies(
     return serviceError(mapSupabaseError(error));
   }
 
-  const authorMap = await getAuthorMap([...new Set((data ?? []).map((row) => row.created_by))]);
+  const authorMap = await getAuthorMap(
+    [...new Set((data ?? []).map((row) => row.created_by))],
+    options?.useAdmin,
+  );
 
   return serviceOk(
     ((data ?? []) as Array<{

@@ -1,10 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireCondoPermission } from "@/lib/auth/access";
-import { isGeneralCondominium } from "@/lib/condominiums/display";
-import { loadGeneralCondoPanelData } from "@/lib/condominiums/general-condo-data";
-import { listCondominiums } from "@/lib/services/condominiums-admin";
-import { listUnitsByCondominium } from "@/lib/services/units";
+import { loadNotificationAudience } from "@/lib/notifications/audience";
 import { UnitNotificationForm } from "@/components/notifications/unit-notification-form";
 import { PageHeader } from "@/components/shared/page-shell";
 import { Button } from "@/components/ui/button";
@@ -22,44 +19,21 @@ export default async function NewNotificationPage({ params }: NewNotificationPag
     { redirectTo: `/app/${condoSlug}/notifications` },
   );
 
-  const isGranjaSource = isGeneralCondominium(condoSlug);
-
-  const [unitsResult, condominiumsResult] = await Promise.all([
-    isGranjaSource
-      ? loadGeneralCondoPanelData()
-      : listUnitsByCondominium(access.condominium.id).then((result) =>
-          result.ok
-            ? {
-                ok: true as const,
-                data: {
-                  units: result.data,
-                  condominiums: [],
-                  condominiumNamesById: {} as Record<string, string>,
-                },
-              }
-            : result,
-        ),
-    isGranjaSource ? listCondominiums() : Promise.resolve(null),
-  ]);
-
-  if (!unitsResult.ok) {
+  const audienceResult = await loadNotificationAudience(condoSlug, access.condominium.id);
+  if (!audienceResult.ok) {
     redirect(`/app/${condoSlug}/notifications`);
   }
 
-  const units = "units" in unitsResult.data ? unitsResult.data.units : [];
-  const condominiumNamesById =
-    "condominiumNamesById" in unitsResult.data ? unitsResult.data.condominiumNamesById : {};
-  const condominiums = (condominiumsResult?.ok ? condominiumsResult.data : []).filter(
-    (condominium) => condominium.id !== access.condominium.id,
-  );
+  const audience = audienceResult.data;
+  const severalTowers = audience.condominiums.length > 1 || new Set(audience.units.map((unit) => unit.tower.id)).size > 1;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <PageHeader
         title="Nova notificação"
         description={
-          isGranjaSource
-            ? "Notifique um condomínio e unidade específicos. A mensagem vai ao morador responsável."
+          severalTowers
+            ? "Escolha a unidade em qualquer torre. A mensagem vai ao morador responsável."
             : "Notifique uma unidade do condomínio. A mensagem vai ao morador responsável."
         }
       />
@@ -71,10 +45,9 @@ export default async function NewNotificationPage({ params }: NewNotificationPag
         <CardContent>
           <UnitNotificationForm
             condoSlug={condoSlug}
-            isGranjaSource={isGranjaSource}
-            condominiums={condominiums}
-            units={units}
-            condominiumNamesById={condominiumNamesById}
+            condominiums={audience.condominiums}
+            units={audience.units}
+            condominiumNamesById={audience.condominiumNamesById}
           />
         </CardContent>
       </Card>

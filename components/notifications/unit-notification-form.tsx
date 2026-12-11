@@ -5,16 +5,23 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { createUnitNotificationAction } from "@/lib/actions/notifications";
 import { formatCondominiumDisplayName } from "@/lib/condominiums/display";
-import { formatUnitOptionLabel } from "@/lib/residents/labels";
+import { formatUnitWithTower, isHouseTower, towerNameInBlock } from "@/lib/residents/labels";
 import type { UnitWithTower } from "@/lib/services/units";
 import { FormAlert } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+function unitOptionLabel(unit: UnitWithTower): string {
+  if (isHouseTower(unit.tower.name)) {
+    return `Casa ${unit.number}`;
+  }
+
+  return unit.block ? `Apto ${unit.number} · Bloco ${unit.block}` : `Apto ${unit.number}`;
+}
+
 interface UnitNotificationFormProps {
   condoSlug: string;
-  isGranjaSource: boolean;
   condominiums: Array<{ id: string; name: string; slug: string }>;
   units: UnitWithTower[];
   condominiumNamesById: Record<string, string>;
@@ -22,27 +29,49 @@ interface UnitNotificationFormProps {
 
 export function UnitNotificationForm({
   condoSlug,
-  isGranjaSource,
   condominiums,
   units,
   condominiumNamesById,
 }: UnitNotificationFormProps) {
   const [state, formAction, pending] = useActionState(createUnitNotificationAction, {});
-  const [selectedCondominiumId, setSelectedCondominiumId] = useState(
-    isGranjaSource ? (condominiums[0]?.id ?? "") : "",
-  );
+  const [selectedCondominiumId, setSelectedCondominiumId] = useState("");
 
   const filteredUnits = useMemo(() => {
-    if (!isGranjaSource) {
+    if (!selectedCondominiumId) {
       return units;
     }
 
-    if (!selectedCondominiumId) {
-      return [];
+    return units.filter((unit) => unit.tower.condominium_id === selectedCondominiumId);
+  }, [selectedCondominiumId, units]);
+
+  const unitGroups = useMemo(() => {
+    const groups = new Map<string, { id: string; label: string; units: UnitWithTower[] }>();
+
+    for (const unit of filteredUnits) {
+      const condominiumName = condominiumNamesById[unit.tower.condominium_id];
+      const towerLabel = condominiumName
+        ? towerNameInBlock(unit.tower.name, condominiumName)
+        : unit.tower.name;
+      const label =
+        condominiumName && towerLabel !== condominiumName
+          ? `${condominiumName} · ${towerLabel}`
+          : towerLabel;
+      const current = groups.get(unit.tower.id) ?? { id: unit.tower.id, label, units: [] };
+      current.units.push(unit);
+      groups.set(unit.tower.id, current);
     }
 
-    return units.filter((unit) => unit.tower.condominium_id === selectedCondominiumId);
-  }, [isGranjaSource, selectedCondominiumId, units]);
+    return [...groups.values()]
+      .map((group) => ({
+        ...group,
+        units: [...group.units].sort((left, right) =>
+          left.number.localeCompare(right.number, "pt-BR", { numeric: true }),
+        ),
+      }))
+      .sort((left, right) => left.label.localeCompare(right.label, "pt-BR"));
+  }, [condominiumNamesById, filteredUnits]);
+
+  const showTowerGroups = unitGroups.length > 1;
 
   return (
     <form action={formAction} className="space-y-4" encType="multipart/form-data">
@@ -55,18 +84,16 @@ export function UnitNotificationForm({
         comprovante quando necessário.
       </div>
 
-      {isGranjaSource && (
+      {condominiums.length > 1 && (
         <div className="space-y-2">
-          <Label htmlFor="target_condominium_id">Condomínio</Label>
+          <Label htmlFor="tower_filter">Torre</Label>
           <select
-            id="target_condominium_id"
-            name="target_condominium_id"
+            id="tower_filter"
             value={selectedCondominiumId}
             onChange={(event) => setSelectedCondominiumId(event.target.value)}
             className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
-            required
           >
-            <option value="">Selecione o condomínio</option>
+            <option value="">Todas as torres</option>
             {condominiums.map((condominium) => (
               <option key={condominium.id} value={condominium.id}>
                 {formatCondominiumDisplayName(condominium.name, condominium.slug)}
@@ -83,14 +110,23 @@ export function UnitNotificationForm({
           name="target_unit_id"
           className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm"
           required
-          disabled={isGranjaSource && !selectedCondominiumId}
         >
           <option value="">Selecione a unidade</option>
-          {filteredUnits.map((unit) => (
-            <option key={unit.id} value={unit.id}>
-              {formatUnitOptionLabel(unit, condominiumNamesById)}
-            </option>
-          ))}
+          {showTowerGroups
+            ? unitGroups.map((group) => (
+                <optgroup key={group.id} label={group.label}>
+                  {group.units.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unitOptionLabel(unit)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))
+            : filteredUnits.map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {formatUnitWithTower(unit)}
+                </option>
+              ))}
         </select>
       </div>
 
